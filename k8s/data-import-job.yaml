@@ -16,8 +16,14 @@ spec:
           image: ddimovvv/pickyourpick-backend:sha-placeholder
           imagePullPolicy: Always
           command:
-            - "python"
-            - "import_csv_data.py"
+            - "sh"
+            - "-c"
+          args:
+            - >-
+              python import_csv_data.py
+              --source "${DATA_SOURCE}"
+              --s3-bucket "${S3_BUCKET:-$SAGEMAKER_BUCKET}"
+              --s3-prefix "${S3_KAGGLE_PREFIX}"
           envFrom:
             - configMapRef:
                 name: pickyourpick-config

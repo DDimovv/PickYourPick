@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import boto3
+from botocore.client import BaseClient
 
 from app.core.config import settings
 from app.core.exceptions import ModelUnavailableError
@@ -8,10 +9,17 @@ from app.core.exceptions import ModelUnavailableError
 
 class SageMakerPredictor:
     def __init__(self) -> None:
-        self.runtime_client = boto3.client(
-            "sagemaker-runtime",
-            region_name=settings.aws_region,
-        )
+        self._runtime_client: BaseClient | None = None
+
+    @property
+    def runtime_client(self) -> BaseClient:
+        if self._runtime_client is None:
+            self._runtime_client = boto3.client(
+                "sagemaker-runtime",
+                region_name=settings.aws_region,
+            )
+
+        return self._runtime_client
 
     def predict_probabilities(
         self,
@@ -23,7 +31,7 @@ class SageMakerPredictor:
         response = self.runtime_client.invoke_endpoint(
             EndpointName=endpoint_name,
             ContentType="text/csv",
-            Body=payload,
+            Body=payload.encode("utf-8"),
         )
 
         body = response["Body"].read().decode("utf-8").strip()
@@ -33,7 +41,13 @@ class SageMakerPredictor:
                 f"Empty response from SageMaker endpoint {endpoint_name}"
             )
 
-        return [float(value) for value in body.split(",")]
+        values = body.replace("\n", ",").split(",")
+
+        return [
+            float(value)
+            for value in values
+            if value.strip()
+        ]
 
 
 sagemaker_predictor = SageMakerPredictor()

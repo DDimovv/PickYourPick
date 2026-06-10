@@ -1,11 +1,15 @@
 # Python
 __pycache__/
+**/__pycache__/
 *.pyc
 *.pyo
 *.pyd
 .venv/
 venv/
 env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
 
 # Node
 node_modules/
@@ -26,9 +30,16 @@ backend/data/
 backend/ml_exports/
 backend/ml_training_data/
 backend/app/ml/local_artifacts/
+data/
+datasets/
 
 *.csv
 *.jsonl
+*.parquet
+*.zip
+*.tar.gz
+*.model
+*.xgb
 
 # IDE
 .vscode/

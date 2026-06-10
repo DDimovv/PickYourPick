@@ -24,3 +24,7 @@ export interface ItemRecommendationResponse {
 export interface ApiErrorResponse {
   detail: string;
 }
+
+export interface MetadataListResponse {
+  items: string[];
+}

@@ -6,12 +6,14 @@ import type { HeroRecommendationRequest } from "../types/recommendationTypes";
 interface HeroRecommendationFormProps {
   onSubmit: (requestBody: HeroRecommendationRequest) => void;
   loading: boolean;
+  heroOptions: string[];
 }
 
 
 function HeroRecommendationForm({
   onSubmit,
   loading,
+  heroOptions,
 }: HeroRecommendationFormProps) {
   const [alliedHeroes, setAlliedHeroes] = useState<string>("");
   const [enemyHeroes, setEnemyHeroes] = useState<string>("");
@@ -44,6 +46,7 @@ function HeroRecommendationForm({
           type="text"
           value={alliedHeroes}
           onChange={(event) => setAlliedHeroes(event.target.value)}
+          list="hero-options"
           placeholder="Juggernaut, Crystal Maiden"
         />
       </label>
@@ -54,9 +57,16 @@ function HeroRecommendationForm({
           type="text"
           value={enemyHeroes}
           onChange={(event) => setEnemyHeroes(event.target.value)}
+          list="hero-options"
           placeholder="Phantom Assassin, Pudge"
         />
       </label>
+
+      <datalist id="hero-options">
+        {heroOptions.map((heroName) => (
+          <option key={heroName} value={heroName} />
+        ))}
+      </datalist>
 
       <button type="submit" disabled={loading}>
         {loading ? "Loading..." : "Recommend heroes"}

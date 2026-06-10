@@ -7,6 +7,7 @@ FEATURE_METADATA_PATH = ML_LOCAL_DIR / "feature_metadata.json"
 
 RAW_EXPORT_DIR = Path("ml_exports")
 RAW_MATCHES_JSONL_PATH = RAW_EXPORT_DIR / "matches.jsonl"
+RAW_PLAYERS_JSONL_PATH = RAW_EXPORT_DIR / "players.jsonl"
 HERO_METADATA_JSON_PATH = RAW_EXPORT_DIR / "heroes.json"
 ITEM_METADATA_JSON_PATH = RAW_EXPORT_DIR / "items.json"
 

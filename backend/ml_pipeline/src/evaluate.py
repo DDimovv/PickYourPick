@@ -75,7 +75,9 @@ def evaluate_model(
             for true_label, predicted_labels in zip(y_true, top_k_predictions)
         ]
 
-        metrics[f"top_{usable_top_k}_accuracy"] = float(np.mean(top_k_matches))
+        top_k_accuracy = float(np.mean(top_k_matches))
+        metrics[f"top_{usable_top_k}_accuracy"] = top_k_accuracy
+        metrics[f"top_{top_k}_accuracy"] = top_k_accuracy
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
 

@@ -30,6 +30,27 @@ def create_mongo_indexes() -> None:
                 sparse=True,
             )
 
+            mongo_database["kaggle_matches_raw"].create_index(
+                [("_kaggle_row_hash", ASCENDING)],
+                unique=True,
+                sparse=True,
+            )
+
+            mongo_database["kaggle_players_raw"].create_index(
+                [
+                    ("match_id", ASCENDING),
+                    ("player_slot", ASCENDING),
+                ],
+                unique=True,
+                sparse=True,
+            )
+
+            mongo_database["kaggle_players_raw"].create_index(
+                [("_kaggle_row_hash", ASCENDING)],
+                unique=True,
+                sparse=True,
+            )
+
             mongo_database["opendota_public_matches"].create_index(
                 [("match_id", ASCENDING)],
                 unique=True,

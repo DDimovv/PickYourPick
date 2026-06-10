@@ -1,5 +1,6 @@
 from urllib.parse import quote_plus
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -29,6 +30,12 @@ class Settings(BaseSettings):
     opendota_base_url: str = "https://api.opendota.com/api"
     opendota_max_full_matches_per_update: int = 20
 
+    data_source: str = "local"
+    data_dir: str = "data"
+    s3_bucket: str = ""
+    s3_kaggle_prefix: str = ""
+    s3_download_dir: str = "/tmp/pickyourpick-data"
+
     aws_region: str = "eu-central-1"
     sagemaker_role_arn: str = ""
     sagemaker_bucket: str = ""
@@ -43,6 +50,28 @@ class Settings(BaseSettings):
     hero_top_k_threshold: float = 0.20
     item_top_k_threshold: float = 0.15
     enable_local_recommender_fallback: bool = True
+
+    @field_validator("debug", mode="before")
+    @classmethod
+    def parse_debug(cls, value: object) -> object:
+        if isinstance(value, str):
+            normalized_value = value.strip().lower()
+
+            if normalized_value in {"debug", "true", "1", "yes", "on"}:
+                return True
+
+            if normalized_value in {
+                "release",
+                "prod",
+                "production",
+                "false",
+                "0",
+                "no",
+                "off",
+            }:
+                return False
+
+        return value
 
     @property
     def postgres_database_url(self) -> str:

@@ -4,8 +4,6 @@ metadata:
   name: pickyourpick-config
   namespace: pickyourpick
 data:
-  POSTGRES_DB: "pickyourpick"
-
   APP_NAME: "PickYourPick API"
   APP_VERSION: "0.1.0"
   DEBUG: "false"
@@ -21,6 +19,12 @@ data:
 
   OPENDOTA_BASE_URL: "https://api.opendota.com/api"
   OPENDOTA_MAX_FULL_MATCHES_PER_UPDATE: "20"
+
+  DATA_SOURCE: "s3"
+  DATA_DIR: "/data/dota"
+  S3_BUCKET: ""
+  S3_KAGGLE_PREFIX: "kaggle/dota"
+  S3_DOWNLOAD_DIR: "/tmp/pickyourpick-data"
 
   AWS_REGION: "eu-central-1"
   SAGEMAKER_PREFIX: "pickyourpick"

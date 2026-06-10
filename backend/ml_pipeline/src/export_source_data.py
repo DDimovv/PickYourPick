@@ -15,9 +15,33 @@ from app.ml.model_paths import (
     ITEM_METADATA_JSON_PATH,
     RAW_EXPORT_DIR,
     RAW_MATCHES_JSONL_PATH,
+    RAW_PLAYERS_JSONL_PATH,
 )
 from app.models.hero_model import Hero
 from app.models.item_model import Item
+
+
+KAGGLE_MATCH_EXPORT_PROJECTION = {
+    "_id": 0,
+    "match_id": 1,
+    "duration": 1,
+    "radiant_win": 1,
+}
+
+KAGGLE_PLAYER_EXPORT_PROJECTION = {
+    "_id": 0,
+    "match_id": 1,
+    "hero_id": 1,
+    "player_slot": 1,
+    "gold": 1,
+    "gold_per_min": 1,
+    "item_0": 1,
+    "item_1": 1,
+    "item_2": 1,
+    "item_3": 1,
+    "item_4": 1,
+    "item_5": 1,
+}
 
 
 def write_json(path: Path, data: Any) -> None:
@@ -27,29 +51,64 @@ def write_json(path: Path, data: Any) -> None:
         json.dump(data, file, indent=2)
 
 
-def export_matches() -> None:
-    mongo_db = get_mongo_db()
-
-    RAW_EXPORT_DIR.mkdir(parents=True, exist_ok=True)
-
-    cursor = mongo_db["opendota_match_details"].find(
-        {
-            "players": {
-                "$exists": True,
-                "$ne": None,
-            }
-        }
-    )
+def write_jsonl_from_cursor(path: Path, cursor: Any) -> int:
+    path.parent.mkdir(parents=True, exist_ok=True)
 
     count = 0
 
-    with RAW_MATCHES_JSONL_PATH.open("w", encoding="utf-8") as file:
+    with path.open("w", encoding="utf-8") as file:
         for document in cursor:
             document.pop("_id", None)
             file.write(json.dumps(document, default=str) + "\n")
             count += 1
 
-    print(f"Exported matches: {count}")
+    return count
+
+
+def export_matches() -> None:
+    mongo_db = get_mongo_db()
+
+    RAW_EXPORT_DIR.mkdir(parents=True, exist_ok=True)
+
+    kaggle_match_cursor = mongo_db["kaggle_matches_raw"].find(
+        {},
+        KAGGLE_MATCH_EXPORT_PROJECTION,
+    ).sort("match_id", 1)
+    kaggle_match_count = write_jsonl_from_cursor(
+        path=RAW_MATCHES_JSONL_PATH,
+        cursor=kaggle_match_cursor,
+    )
+
+    if kaggle_match_count == 0:
+        opendota_cursor = mongo_db["opendota_match_details"].find(
+            {
+                "players": {
+                    "$exists": True,
+                    "$ne": None,
+                }
+            }
+        ).sort("match_id", 1)
+        kaggle_match_count = write_jsonl_from_cursor(
+            path=RAW_MATCHES_JSONL_PATH,
+            cursor=opendota_cursor,
+        )
+
+    player_cursor = mongo_db["kaggle_players_raw"].find(
+        {},
+        KAGGLE_PLAYER_EXPORT_PROJECTION,
+    ).sort(
+        [
+            ("match_id", 1),
+            ("player_slot", 1),
+        ]
+    )
+    player_count = write_jsonl_from_cursor(
+        path=RAW_PLAYERS_JSONL_PATH,
+        cursor=player_cursor,
+    )
+
+    print(f"Exported match rows: {kaggle_match_count}")
+    print(f"Exported player rows: {player_count}")
 
 
 def export_postgres_metadata() -> None:
@@ -95,6 +154,10 @@ def upload_to_s3() -> None:
         (
             RAW_MATCHES_JSONL_PATH,
             f"{settings.sagemaker_prefix}/raw/matches.jsonl",
+        ),
+        (
+            RAW_PLAYERS_JSONL_PATH,
+            f"{settings.sagemaker_prefix}/raw/players.jsonl",
         ),
         (
             HERO_METADATA_JSON_PATH,

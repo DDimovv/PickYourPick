@@ -55,7 +55,8 @@ class RecommendationService:
         response = HeroRecommendationResponse(
             recommended_heroes=recommended_heroes,
             explanation=(
-                "Recommended by a SageMaker XGBoost model using allied and enemy hero draft features."
+                "Recommended using the SageMaker XGBoost endpoint when available; "
+                "local fallback is used when the endpoint is unavailable."
             ),
         )
 
@@ -109,11 +110,17 @@ class RecommendationService:
             minute=request.minute,
             gold=request.gold,
         )
+        recommended_item = self._ensure_known_recommended_item(
+            postgres_db=postgres_db,
+            recommended_item=recommended_item,
+            current_items=request.current_items,
+        )
 
         response = ItemRecommendationResponse(
             recommended_item=recommended_item,
             explanation=(
-                "Recommended by a SageMaker XGBoost model using hero, enemy heroes, current items, gold, and game minute."
+                "Recommended using the SageMaker XGBoost endpoint when available; "
+                "local fallback is used when the endpoint is unavailable."
             ),
         )
 
@@ -244,9 +251,32 @@ class RecommendationService:
                 f"Unknown items: {unknown_item_names}"
             )
 
+    def _ensure_known_recommended_item(
+        self,
+        postgres_db: Session,
+        recommended_item: str,
+        current_items: list[str],
+    ) -> str:
+        normalized_recommended_item = recommended_item.strip().lower().replace("_", " ")
+        existing_item_names = metadata_repository.get_existing_item_names(
+            db=postgres_db,
+            item_names=[normalized_recommended_item],
+        )
+
+        if normalized_recommended_item in existing_item_names:
+            return normalized_recommended_item
+
+        current_item_set = set(self._normalize_names(current_items))
+
+        for item_name in metadata_repository.get_all_item_names(postgres_db):
+            if item_name not in current_item_set:
+                return item_name
+
+        return normalized_recommended_item
+
     def _normalize_names(self, names: list[str]) -> list[str]:
         return [
-            name.strip().lower()
+            name.strip().lower().replace("_", " ")
             for name in names
             if name.strip()
         ]

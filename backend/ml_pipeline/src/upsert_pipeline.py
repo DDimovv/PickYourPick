@@ -1,35 +1,55 @@
 from __future__ import annotations
 
+import json
+from typing import Any
+
 import boto3
-import sagemaker
-from sagemaker import image_uris
-from sagemaker.estimator import Estimator
-from sagemaker.inputs import TrainingInput
-from sagemaker.model import Model
-from sagemaker.processing import ProcessingInput, ProcessingOutput, ScriptProcessor
-from sagemaker.workflow.condition_step import ConditionStep
-from sagemaker.workflow.conditions import ConditionGreaterThanOrEqualTo
-from sagemaker.workflow.functions import JsonGet
-from sagemaker.workflow.model_step import ModelStep
-from sagemaker.workflow.parameters import ParameterFloat, ParameterString
-from sagemaker.workflow.pipeline import Pipeline
-from sagemaker.workflow.pipeline_context import PipelineSession
-from sagemaker.workflow.properties import PropertyFile
-from sagemaker.workflow.steps import ProcessingStep, TrainingStep
+from botocore.exceptions import ClientError
 
 from app.core.config import settings
 from app.ml.model_paths import PIPELINE_NAME
+
+
+PROCESSED_PREFIX = "processed"
+
+
+def processed_s3_uri(*parts: str) -> str:
+    key = "/".join([PROCESSED_PREFIX, *parts])
+    return f"s3://{settings.sagemaker_bucket}/{key}"
+
+
+def load_processed_metadata(file_name: str) -> dict:
+    if not settings.sagemaker_bucket:
+        raise ValueError("SAGEMAKER_BUCKET is not configured.")
+
+    key = f"{PROCESSED_PREFIX}/metadata/{file_name}"
+    client = boto3.client("s3", region_name=settings.aws_region)
+
+    try:
+        response = client.get_object(
+            Bucket=settings.sagemaker_bucket,
+            Key=key,
+        )
+    except ClientError as error:
+        raise ValueError(
+            f"Missing processed metadata at s3://{settings.sagemaker_bucket}/{key}. "
+            "Run python -m ml_pipeline.src.preprocess first."
+        ) from error
+
+    return json.loads(response["Body"].read().decode("utf-8"))
 
 
 def create_model_package_group_if_missing(group_name: str) -> None:
     client = boto3.client("sagemaker", region_name=settings.aws_region)
 
     try:
-        client.describe_model_package_group(
-            ModelPackageGroupName=group_name,
-        )
+        client.describe_model_package_group(ModelPackageGroupName=group_name)
         print(f"Model package group exists: {group_name}")
-    except client.exceptions.ClientError:
+    except ClientError as error:
+        error_code = error.response.get("Error", {}).get("Code")
+        if error_code not in {"ValidationException", "ResourceNotFound"}:
+            raise
+
         client.create_model_package_group(
             ModelPackageGroupName=group_name,
             ModelPackageGroupDescription=f"Model package group for {group_name}",
@@ -37,12 +57,183 @@ def create_model_package_group_if_missing(group_name: str) -> None:
         print(f"Created model package group: {group_name}")
 
 
-def build_pipeline() -> Pipeline:
+def build_training_step(
+    name: str,
+    output_subdir: str,
+    num_class: int,
+    training_instance_type: Any,
+    pipeline_session: Any,
+    xgboost_image_uri: str,
+    train_s3_uri: str,
+    validation_s3_uri: str,
+) -> Any:
+    from sagemaker.estimator import Estimator
+    from sagemaker.inputs import TrainingInput
+    from sagemaker.workflow.steps import TrainingStep
+
+    estimator = Estimator(
+        image_uri=xgboost_image_uri,
+        role=settings.sagemaker_role_arn,
+        instance_count=1,
+        instance_type=training_instance_type,
+        volume_size=10,
+        output_path=(
+            f"s3://{settings.sagemaker_bucket}/"
+            f"{settings.sagemaker_prefix}/model-artifacts/{output_subdir}"
+        ),
+        sagemaker_session=pipeline_session,
+        hyperparameters={
+            "objective": "multi:softprob",
+            "num_class": str(num_class),
+            "num_round": "160",
+            "max_depth": "7",
+            "eta": "0.15",
+            "subsample": "0.85",
+            "colsample_bytree": "0.85",
+            "eval_metric": "mlogloss",
+        },
+    )
+
+    return TrainingStep(
+        name=name,
+        estimator=estimator,
+        inputs={
+            "train": TrainingInput(
+                s3_data=train_s3_uri,
+                content_type="text/csv",
+            ),
+            "validation": TrainingInput(
+                s3_data=validation_s3_uri,
+                content_type="text/csv",
+            ),
+        },
+    )
+
+
+def build_evaluation_step(
+    name: str,
+    report_name: str,
+    report_path: str,
+    model_artifact_s3_uri,
+    test_s3_uri: str,
+    output_subdir: str,
+    top_k: int,
+    evaluation_processor: Any,
+) -> tuple[Any, Any]:
+    from sagemaker.processing import ProcessingInput, ProcessingOutput
+    from sagemaker.workflow.properties import PropertyFile
+    from sagemaker.workflow.steps import ProcessingStep
+
+    property_file = PropertyFile(
+        name=report_name,
+        output_name="evaluation",
+        path=report_path,
+    )
+
+    step = ProcessingStep(
+        name=name,
+        processor=evaluation_processor,
+        code="ml_pipeline/src/evaluate.py",
+        inputs=[
+            ProcessingInput(
+                source=model_artifact_s3_uri,
+                destination="/opt/ml/processing/model",
+            ),
+            ProcessingInput(
+                source=test_s3_uri,
+                destination="/opt/ml/processing/validation/test.csv",
+            ),
+        ],
+        outputs=[
+            ProcessingOutput(
+                output_name="evaluation",
+                source="/opt/ml/processing/evaluation",
+                destination=(
+                    f"s3://{settings.sagemaker_bucket}/"
+                    f"{settings.sagemaker_prefix}/evaluation/{output_subdir}"
+                ),
+            )
+        ],
+        job_arguments=[
+            "--model-tar",
+            "/opt/ml/processing/model/model.tar.gz",
+            "--validation-csv",
+            "/opt/ml/processing/validation/test.csv",
+            "--output-json",
+            f"/opt/ml/processing/evaluation/{report_path}",
+            "--top-k",
+            str(top_k),
+        ],
+        property_files=[property_file],
+    )
+
+    return step, property_file
+
+
+def build_register_step(
+    name: str,
+    model_artifact_s3_uri,
+    package_group_name: str,
+    model_approval_status: Any,
+    pipeline_session: Any,
+    xgboost_image_uri: str,
+) -> Any:
+    from sagemaker.model import Model
+    from sagemaker.workflow.model_step import ModelStep
+
+    model = Model(
+        image_uri=xgboost_image_uri,
+        model_data=model_artifact_s3_uri,
+        role=settings.sagemaker_role_arn,
+        sagemaker_session=pipeline_session,
+    )
+
+    return ModelStep(
+        name=name,
+        step_args=model.register(
+            content_types=["text/csv"],
+            response_types=["text/csv"],
+            inference_instances=["ml.m5.large"],
+            transform_instances=["ml.m5.large"],
+            model_package_group_name=package_group_name,
+            approval_status=model_approval_status,
+        ),
+    )
+
+
+def build_pipeline() -> Any:
+    try:
+        try:
+            from sagemaker import image_uris
+
+            retrieve_image_uri = image_uris.retrieve
+        except ImportError:
+            from sagemaker.image_uris import retrieve as retrieve_image_uri
+
+        from sagemaker.processing import ScriptProcessor
+        from sagemaker.workflow.condition_step import ConditionStep
+        from sagemaker.workflow.conditions import ConditionGreaterThanOrEqualTo
+        from sagemaker.workflow.functions import JsonGet
+        from sagemaker.workflow.parameters import ParameterFloat, ParameterString
+        from sagemaker.workflow.pipeline import Pipeline
+        from sagemaker.workflow.pipeline_context import PipelineSession
+    except ImportError as error:
+        raise RuntimeError(
+            "The SageMaker SDK is required for pipeline operations. "
+            "Install backend/requirements-ml.txt before running this command."
+        ) from error
+
     if not settings.sagemaker_bucket:
-        raise ValueError("sagemaker_bucket is not configured.")
+        raise ValueError("SAGEMAKER_BUCKET is not configured.")
 
     if not settings.sagemaker_role_arn:
-        raise ValueError("sagemaker_role_arn is not configured.")
+        raise ValueError("SAGEMAKER_ROLE_ARN is not configured.")
+
+    hero_metadata = load_processed_metadata("hero_feature_metadata.json")
+    item_metadata = load_processed_metadata("item_feature_metadata.json")
+
+    hero_num_class = int(hero_metadata["num_class"])
+    item_num_class = int(item_metadata["num_class"])
 
     create_model_package_group_if_missing(settings.hero_model_package_group)
     create_model_package_group_if_missing(settings.item_model_package_group)
@@ -50,57 +241,31 @@ def build_pipeline() -> Pipeline:
     boto_session = boto3.Session(region_name=settings.aws_region)
     pipeline_session = PipelineSession(boto_session=boto_session)
 
-    processing_instance_type = ParameterString(
-        name="ProcessingInstanceType",
-        default_value="ml.m5.large",
-    )
-
     training_instance_type = ParameterString(
         name="TrainingInstanceType",
         default_value="ml.m5.large",
     )
-
+    evaluation_instance_type = ParameterString(
+        name="EvaluationInstanceType",
+        default_value="ml.m5.large",
+    )
+    model_approval_status = ParameterString(
+        name="ModelApprovalStatus",
+        default_value="PendingManualApproval",
+    )
     hero_top3_threshold = ParameterFloat(
         name="HeroTop3Threshold",
         default_value=settings.hero_top_k_threshold,
     )
-
     item_top5_threshold = ParameterFloat(
         name="ItemTop5Threshold",
         default_value=settings.item_top_k_threshold,
     )
 
-    model_approval_status = ParameterString(
-        name="ModelApprovalStatus",
-        default_value="PendingManualApproval",
-    )
-
-    sklearn_image_uri = image_uris.retrieve(
-        framework="sklearn",
-        region=settings.aws_region,
-        version="1.2-1",
-    )
-
-    xgboost_image_uri = image_uris.retrieve(
+    xgboost_image_uri = retrieve_image_uri(
         framework="xgboost",
         region=settings.aws_region,
         version="1.7-1",
-    )
-
-    raw_s3_prefix = f"s3://{settings.sagemaker_bucket}/{settings.sagemaker_prefix}/raw"
-
-    preprocessing_output_s3 = (
-        f"s3://{settings.sagemaker_bucket}/"
-        f"{settings.sagemaker_prefix}/pipeline/preprocessing"
-    )
-
-    processor = ScriptProcessor(
-        image_uri=sklearn_image_uri,
-        command=["python3"],
-        role=settings.sagemaker_role_arn,
-        instance_count=1,
-        instance_type=processing_instance_type,
-        sagemaker_session=pipeline_session,
     )
 
     evaluation_processor = ScriptProcessor(
@@ -108,252 +273,67 @@ def build_pipeline() -> Pipeline:
         command=["python3"],
         role=settings.sagemaker_role_arn,
         instance_count=1,
-        instance_type=processing_instance_type,
+        instance_type=evaluation_instance_type,
         sagemaker_session=pipeline_session,
     )
 
-    preprocess_step = ProcessingStep(
-        name="PreprocessDotaData",
-        processor=processor,
-        code="ml_pipeline/src/preprocess.py",
-        inputs=[
-            ProcessingInput(
-                source=f"{raw_s3_prefix}/matches.jsonl",
-                destination="/opt/ml/processing/input/matches.jsonl",
-            ),
-            ProcessingInput(
-                source=f"{raw_s3_prefix}/heroes.json",
-                destination="/opt/ml/processing/input/heroes.json",
-            ),
-            ProcessingInput(
-                source=f"{raw_s3_prefix}/items.json",
-                destination="/opt/ml/processing/input/items.json",
-            ),
-        ],
-        outputs=[
-            ProcessingOutput(
-                output_name="processed",
-                source="/opt/ml/processing/output",
-                destination=preprocessing_output_s3,
-            )
-        ],
-    )
-
-    # You must update these after first preprocessing if num_class changes.
-    # For project usage, start with safe upper bounds based on Dota classes.
-    hero_num_class = "150"
-    item_num_class = "400"
-
-    hero_estimator = Estimator(
-        image_uri=xgboost_image_uri,
-        role=settings.sagemaker_role_arn,
-        instance_count=1,
-        instance_type=training_instance_type,
-        volume_size=10,
-        output_path=(
-            f"s3://{settings.sagemaker_bucket}/"
-            f"{settings.sagemaker_prefix}/pipeline/hero-model-output"
-        ),
-        sagemaker_session=pipeline_session,
-        hyperparameters={
-            "objective": "multi:softprob",
-            "num_class": hero_num_class,
-            "num_round": "160",
-            "max_depth": "7",
-            "eta": "0.15",
-            "subsample": "0.85",
-            "colsample_bytree": "0.85",
-            "eval_metric": "mlogloss",
-        },
-    )
-
-    hero_training_step = TrainingStep(
+    hero_training_step = build_training_step(
         name="TrainHeroXGBoost",
-        estimator=hero_estimator,
-        inputs={
-            "train": TrainingInput(
-                s3_data=preprocess_step.properties.ProcessingOutputConfig.Outputs[
-                    "processed"
-                ].S3Output.S3Uri + "/hero_train.csv",
-                content_type="text/csv",
-            ),
-            "validation": TrainingInput(
-                s3_data=preprocess_step.properties.ProcessingOutputConfig.Outputs[
-                    "processed"
-                ].S3Output.S3Uri + "/hero_validation.csv",
-                content_type="text/csv",
-            ),
-        },
+        output_subdir="hero",
+        num_class=hero_num_class,
+        training_instance_type=training_instance_type,
+        pipeline_session=pipeline_session,
+        xgboost_image_uri=xgboost_image_uri,
+        train_s3_uri=processed_s3_uri("hero", "train.csv"),
+        validation_s3_uri=processed_s3_uri("hero", "validation.csv"),
     )
-
-    item_estimator = Estimator(
-        image_uri=xgboost_image_uri,
-        role=settings.sagemaker_role_arn,
-        instance_count=1,
-        instance_type=training_instance_type,
-        volume_size=10,
-        output_path=(
-            f"s3://{settings.sagemaker_bucket}/"
-            f"{settings.sagemaker_prefix}/pipeline/item-model-output"
-        ),
-        sagemaker_session=pipeline_session,
-        hyperparameters={
-            "objective": "multi:softprob",
-            "num_class": item_num_class,
-            "num_round": "160",
-            "max_depth": "7",
-            "eta": "0.15",
-            "subsample": "0.85",
-            "colsample_bytree": "0.85",
-            "eval_metric": "mlogloss",
-        },
-    )
-
-    item_training_step = TrainingStep(
+    item_training_step = build_training_step(
         name="TrainItemXGBoost",
-        estimator=item_estimator,
-        inputs={
-            "train": TrainingInput(
-                s3_data=preprocess_step.properties.ProcessingOutputConfig.Outputs[
-                    "processed"
-                ].S3Output.S3Uri + "/item_train.csv",
-                content_type="text/csv",
-            ),
-            "validation": TrainingInput(
-                s3_data=preprocess_step.properties.ProcessingOutputConfig.Outputs[
-                    "processed"
-                ].S3Output.S3Uri + "/item_validation.csv",
-                content_type="text/csv",
-            ),
-        },
+        output_subdir="item",
+        num_class=item_num_class,
+        training_instance_type=training_instance_type,
+        pipeline_session=pipeline_session,
+        xgboost_image_uri=xgboost_image_uri,
+        train_s3_uri=processed_s3_uri("item", "train.csv"),
+        validation_s3_uri=processed_s3_uri("item", "validation.csv"),
     )
 
-    hero_evaluation_report = PropertyFile(
-        name="HeroEvaluationReport",
-        output_name="evaluation",
-        path="hero_evaluation.json",
-    )
-
-    hero_evaluation_step = ProcessingStep(
+    hero_evaluation_step, hero_evaluation_report = build_evaluation_step(
         name="EvaluateHeroModel",
-        processor=evaluation_processor,
-        code="ml_pipeline/src/evaluate.py",
-        inputs=[
-            ProcessingInput(
-                source=hero_training_step.properties.ModelArtifacts.S3ModelArtifacts,
-                destination="/opt/ml/processing/model/model.tar.gz",
-            ),
-            ProcessingInput(
-                source=preprocess_step.properties.ProcessingOutputConfig.Outputs[
-                    "processed"
-                ].S3Output.S3Uri + "/hero_validation.csv",
-                destination="/opt/ml/processing/validation/validation.csv",
-            ),
-        ],
-        outputs=[
-            ProcessingOutput(
-                output_name="evaluation",
-                source="/opt/ml/processing/evaluation",
-                destination=(
-                    f"s3://{settings.sagemaker_bucket}/"
-                    f"{settings.sagemaker_prefix}/pipeline/hero-evaluation"
-                ),
-            )
-        ],
-        job_arguments=[
-            "--model-tar",
-            "/opt/ml/processing/model/model.tar.gz",
-            "--validation-csv",
-            "/opt/ml/processing/validation/validation.csv",
-            "--output-json",
-            "/opt/ml/processing/evaluation/hero_evaluation.json",
-            "--top-k",
-            "3",
-        ],
-        property_files=[hero_evaluation_report],
+        report_name="HeroEvaluationReport",
+        report_path="hero_evaluation.json",
+        model_artifact_s3_uri=hero_training_step.properties.ModelArtifacts.S3ModelArtifacts,
+        test_s3_uri=processed_s3_uri("hero", "test.csv"),
+        output_subdir="hero",
+        top_k=3,
+        evaluation_processor=evaluation_processor,
     )
-
-    item_evaluation_report = PropertyFile(
-        name="ItemEvaluationReport",
-        output_name="evaluation",
-        path="item_evaluation.json",
-    )
-
-    item_evaluation_step = ProcessingStep(
+    item_evaluation_step, item_evaluation_report = build_evaluation_step(
         name="EvaluateItemModel",
-        processor=evaluation_processor,
-        code="ml_pipeline/src/evaluate.py",
-        inputs=[
-            ProcessingInput(
-                source=item_training_step.properties.ModelArtifacts.S3ModelArtifacts,
-                destination="/opt/ml/processing/model/model.tar.gz",
-            ),
-            ProcessingInput(
-                source=preprocess_step.properties.ProcessingOutputConfig.Outputs[
-                    "processed"
-                ].S3Output.S3Uri + "/item_validation.csv",
-                destination="/opt/ml/processing/validation/validation.csv",
-            ),
-        ],
-        outputs=[
-            ProcessingOutput(
-                output_name="evaluation",
-                source="/opt/ml/processing/evaluation",
-                destination=(
-                    f"s3://{settings.sagemaker_bucket}/"
-                    f"{settings.sagemaker_prefix}/pipeline/item-evaluation"
-                ),
-            )
-        ],
-        job_arguments=[
-            "--model-tar",
-            "/opt/ml/processing/model/model.tar.gz",
-            "--validation-csv",
-            "/opt/ml/processing/validation/validation.csv",
-            "--output-json",
-            "/opt/ml/processing/evaluation/item_evaluation.json",
-            "--top-k",
-            "5",
-        ],
-        property_files=[item_evaluation_report],
+        report_name="ItemEvaluationReport",
+        report_path="item_evaluation.json",
+        model_artifact_s3_uri=item_training_step.properties.ModelArtifacts.S3ModelArtifacts,
+        test_s3_uri=processed_s3_uri("item", "test.csv"),
+        output_subdir="item",
+        top_k=5,
+        evaluation_processor=evaluation_processor,
     )
 
-    hero_model = Model(
-        image_uri=xgboost_image_uri,
-        model_data=hero_training_step.properties.ModelArtifacts.S3ModelArtifacts,
-        role=settings.sagemaker_role_arn,
-        sagemaker_session=pipeline_session,
-    )
-
-    hero_register_step = ModelStep(
+    hero_register_step = build_register_step(
         name="RegisterHeroModel",
-        step_args=hero_model.register(
-            content_types=["text/csv"],
-            response_types=["text/csv"],
-            inference_instances=["ml.m5.large"],
-            transform_instances=["ml.m5.large"],
-            model_package_group_name=settings.hero_model_package_group,
-            approval_status=model_approval_status,
-        ),
+        model_artifact_s3_uri=hero_training_step.properties.ModelArtifacts.S3ModelArtifacts,
+        package_group_name=settings.hero_model_package_group,
+        model_approval_status=model_approval_status,
+        pipeline_session=pipeline_session,
+        xgboost_image_uri=xgboost_image_uri,
     )
-
-    item_model = Model(
-        image_uri=xgboost_image_uri,
-        model_data=item_training_step.properties.ModelArtifacts.S3ModelArtifacts,
-        role=settings.sagemaker_role_arn,
-        sagemaker_session=pipeline_session,
-    )
-
-    item_register_step = ModelStep(
+    item_register_step = build_register_step(
         name="RegisterItemModel",
-        step_args=item_model.register(
-            content_types=["text/csv"],
-            response_types=["text/csv"],
-            inference_instances=["ml.m5.large"],
-            transform_instances=["ml.m5.large"],
-            model_package_group_name=settings.item_model_package_group,
-            approval_status=model_approval_status,
-        ),
+        model_artifact_s3_uri=item_training_step.properties.ModelArtifacts.S3ModelArtifacts,
+        package_group_name=settings.item_model_package_group,
+        model_approval_status=model_approval_status,
+        pipeline_session=pipeline_session,
+        xgboost_image_uri=xgboost_image_uri,
     )
 
     hero_condition_step = ConditionStep(
@@ -371,7 +351,6 @@ def build_pipeline() -> Pipeline:
         if_steps=[hero_register_step],
         else_steps=[],
     )
-
     item_condition_step = ConditionStep(
         name="CheckItemModelQuality",
         conditions=[
@@ -388,17 +367,16 @@ def build_pipeline() -> Pipeline:
         else_steps=[],
     )
 
-    pipeline = Pipeline(
+    return Pipeline(
         name=PIPELINE_NAME,
         parameters=[
-            processing_instance_type,
             training_instance_type,
+            evaluation_instance_type,
             model_approval_status,
             hero_top3_threshold,
             item_top5_threshold,
         ],
         steps=[
-            preprocess_step,
             hero_training_step,
             item_training_step,
             hero_evaluation_step,
@@ -409,15 +387,13 @@ def build_pipeline() -> Pipeline:
         sagemaker_session=pipeline_session,
     )
 
-    return pipeline
-
 
 def main() -> None:
     pipeline = build_pipeline()
-
     pipeline.upsert(role_arn=settings.sagemaker_role_arn)
-
     print(f"Created/updated SageMaker pipeline: {PIPELINE_NAME}")
+    print(f"Hero classes: {load_processed_metadata('hero_feature_metadata.json')['num_class']}")
+    print(f"Item classes: {load_processed_metadata('item_feature_metadata.json')['num_class']}")
 
 
 if __name__ == "__main__":

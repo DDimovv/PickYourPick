@@ -1,16 +1,15 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
 import boto3
-import sagemaker
-from sagemaker.model import ModelPackage
-from sagemaker.model_monitor import DataCaptureConfig
+from botocore.exceptions import ClientError
 
 from app.core.config import settings
 
 
 def get_latest_approved_model_package_arn(package_group_name: str) -> str:
-    client = boto3.client(
-        "sagemaker",
-        region_name=settings.aws_region,
-    )
+    client = boto3.client("sagemaker", region_name=settings.aws_region)
 
     response = client.list_model_packages(
         ModelPackageGroupName=package_group_name,
@@ -28,40 +27,87 @@ def get_latest_approved_model_package_arn(package_group_name: str) -> str:
     return summaries[0]["ModelPackageArn"]
 
 
+def endpoint_exists(client, endpoint_name: str) -> bool:
+    try:
+        client.describe_endpoint(EndpointName=endpoint_name)
+        return True
+    except ClientError as error:
+        error_code = error.response.get("Error", {}).get("Code")
+        if error_code == "ValidationException":
+            return False
+        raise
+
+
 def deploy_model_package(
     package_group_name: str,
     endpoint_name: str,
+    instance_type: str = "ml.m5.large",
 ) -> None:
-    session = sagemaker.Session(
-        boto_session=boto3.Session(region_name=settings.aws_region)
-    )
+    if not settings.sagemaker_role_arn:
+        raise ValueError("SAGEMAKER_ROLE_ARN is required to create SageMaker models.")
 
+    client = boto3.client("sagemaker", region_name=settings.aws_region)
     model_package_arn = get_latest_approved_model_package_arn(package_group_name)
+    suffix = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
+    model_name = f"{endpoint_name}-model-{suffix}"
+    endpoint_config_name = f"{endpoint_name}-config-{suffix}"
 
-    model_package = ModelPackage(
-        role=settings.sagemaker_role_arn,
-        model_package_arn=model_package_arn,
-        sagemaker_session=session,
+    client.create_model(
+        ModelName=model_name,
+        ExecutionRoleArn=settings.sagemaker_role_arn,
+        PrimaryContainer={
+            "ModelPackageName": model_package_arn,
+        },
     )
 
-    data_capture_config = DataCaptureConfig(
-        enable_capture=True,
-        sampling_percentage=100,
-        destination_s3_uri=(
-            f"s3://{settings.sagemaker_bucket}/"
-            f"{settings.sagemaker_prefix}/endpoint-data-capture/{endpoint_name}"
-        ),
-        capture_options=["REQUEST", "RESPONSE"],
+    client.create_endpoint_config(
+        EndpointConfigName=endpoint_config_name,
+        ProductionVariants=[
+            {
+                "VariantName": "AllTraffic",
+                "ModelName": model_name,
+                "InitialInstanceCount": 1,
+                "InstanceType": instance_type,
+            }
+        ],
+        DataCaptureConfig={
+            "EnableCapture": True,
+            "InitialSamplingPercentage": 100,
+            "DestinationS3Uri": (
+                f"s3://{settings.sagemaker_bucket}/"
+                f"{settings.sagemaker_prefix}/endpoint-data-capture/{endpoint_name}"
+            ),
+            "CaptureOptions": [
+                {"CaptureMode": "Input"},
+                {"CaptureMode": "Output"},
+            ],
+        },
     )
 
-    model_package.deploy(
-        initial_instance_count=1,
-        instance_type="ml.m5.large",
-        endpoint_name=endpoint_name,
-        data_capture_config=data_capture_config,
+    if endpoint_exists(client, endpoint_name):
+        print(f"Updating endpoint: {endpoint_name}")
+        client.update_endpoint(
+            EndpointName=endpoint_name,
+            EndpointConfigName=endpoint_config_name,
+        )
+    else:
+        print(f"Creating endpoint: {endpoint_name}")
+        client.create_endpoint(
+            EndpointName=endpoint_name,
+            EndpointConfigName=endpoint_config_name,
+        )
+
+    waiter = client.get_waiter("endpoint_in_service")
+    waiter.wait(
+        EndpointName=endpoint_name,
+        WaiterConfig={
+            "Delay": 30,
+            "MaxAttempts": 80,
+        },
     )
 
-    print(f"Deployed endpoint: {endpoint_name}")
+    description = client.describe_endpoint(EndpointName=endpoint_name)
+    print(f"Endpoint {endpoint_name} status: {description['EndpointStatus']}")
     print(f"Model package: {model_package_arn}")
 
 
@@ -70,7 +116,6 @@ def main() -> None:
         package_group_name=settings.hero_model_package_group,
         endpoint_name=settings.hero_endpoint_name,
     )
-
     deploy_model_package(
         package_group_name=settings.item_model_package_group,
         endpoint_name=settings.item_endpoint_name,

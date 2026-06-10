@@ -10,6 +10,10 @@ from app.core.config import settings
 
 
 LOCAL_METADATA_PATH = Path("app/ml/local_artifacts/feature_metadata.json")
+FEATURE_METADATA_S3_KEYS = [
+    "processed/metadata/feature_metadata.json",
+    "processed/metadata/hero_feature_metadata.json",
+]
 
 
 def normalize_name(value: Any) -> str:
@@ -44,15 +48,31 @@ class FeatureRuntime:
                 self._metadata = json.load(file)
                 return self._metadata
 
-        s3_client = boto3.client("s3", region_name=settings.aws_region)
+        if not settings.sagemaker_bucket:
+            raise ValueError("SAGEMAKER_BUCKET is not configured for feature metadata.")
 
+        s3_client = boto3.client("s3", region_name=settings.aws_region)
         LOCAL_METADATA_PATH.parent.mkdir(parents=True, exist_ok=True)
 
-        s3_client.download_file(
-            Bucket=settings.sagemaker_bucket,
-            Key=f"{settings.sagemaker_prefix}/pipeline/preprocessing/feature_metadata.json",
-            Filename=str(LOCAL_METADATA_PATH),
-        )
+        download_errors = []
+
+        for key in FEATURE_METADATA_S3_KEYS + [
+            f"{settings.sagemaker_prefix}/pipeline/preprocessing/feature_metadata.json"
+        ]:
+            try:
+                s3_client.download_file(
+                    Bucket=settings.sagemaker_bucket,
+                    Key=key,
+                    Filename=str(LOCAL_METADATA_PATH),
+                )
+                break
+            except Exception as error:
+                download_errors.append(f"{key}: {error}")
+        else:
+            raise ValueError(
+                "Could not download feature metadata from S3. Tried: "
+                + "; ".join(download_errors)
+            )
 
         with LOCAL_METADATA_PATH.open("r", encoding="utf-8") as file:
             self._metadata = json.load(file)
@@ -107,11 +127,21 @@ class FeatureRuntime:
             if column in row:
                 row[column] = 1.0
 
-        row["minute"] = float(minute)
-        row["gold"] = float(gold)
+        if "minute" in row:
+            row["minute"] = float(minute)
+
+        if "gold" in row:
+            row["gold"] = float(gold)
+
+        if "gold_per_min" in row:
+            row["gold_per_min"] = 0.0
+
+        if "xp_per_min" in row:
+            row["xp_per_min"] = 0.0
 
         bucket_column = f"minute_bucket_{get_minute_bucket(minute)}"
-        row[bucket_column] = 1.0
+        if bucket_column in row:
+            row[bucket_column] = 1.0
 
         return [row[column] for column in metadata["item_feature_columns"]]
 
