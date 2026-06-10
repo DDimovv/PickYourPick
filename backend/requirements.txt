@@ -7,4 +7,12 @@ psycopg2-binary
 pymongo
 pandas
 requests
+boto3
+sagemaker
+scikit-learn
+joblib
+xgboost
+prometheus-fastapi-instrumentator
+python-json-logger
 apscheduler
+python-dotenv

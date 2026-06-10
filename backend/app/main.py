@@ -3,30 +3,29 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from prometheus_fastapi_instrumentator import Instrumentator
 
 from app.core.config import settings
 from app.core.exceptions import (
     BadRecommendationRequestError,
     ModelUnavailableError,
 )
-from app.core.mongo_database import create_mongo_indexes
-from app.core.postgres_database import create_postgres_tables
-from app.routers import metadata_routes, recommendation_routes
-from app.schedulers.daily_update_scheduler import (
-    start_daily_update_scheduler,
-    stop_daily_update_scheduler,
+from app.core.logging_config import configure_logging
+from app.core.mongo_database import check_mongo_connection, create_mongo_indexes
+from app.core.postgres_database import (
+    check_postgres_connection,
+    create_postgres_tables,
 )
+from app.routers import metadata_routes, recommendation_routes
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    configure_logging()
     create_postgres_tables()
     create_mongo_indexes()
-    start_daily_update_scheduler()
 
     yield
-
-    stop_daily_update_scheduler()
 
 
 app = FastAPI(
@@ -34,6 +33,12 @@ app = FastAPI(
     version=settings.app_version,
     debug=settings.debug,
     lifespan=lifespan,
+)
+
+
+Instrumentator().instrument(app).expose(
+    app,
+    endpoint="/metrics",
 )
 
 
@@ -80,6 +85,7 @@ def root():
     return {
         "message": "PickYourPick API is running",
         "docs": "/docs",
+        "metrics": "/metrics",
     }
 
 
@@ -87,4 +93,36 @@ def root():
 def health_check():
     return {
         "status": "healthy",
+    }
+
+
+@app.get("/ready")
+def readiness_check():
+    checks = {
+        "postgres": "ready",
+        "mongo": "ready",
+    }
+
+    try:
+        check_postgres_connection()
+    except Exception as error:
+        checks["postgres"] = f"not_ready: {error.__class__.__name__}"
+
+    try:
+        check_mongo_connection()
+    except Exception as error:
+        checks["mongo"] = f"not_ready: {error.__class__.__name__}"
+
+    if any(status != "ready" for status in checks.values()):
+        return JSONResponse(
+            status_code=503,
+            content={
+                "status": "not_ready",
+                "checks": checks,
+            },
+        )
+
+    return {
+        "status": "ready",
+        "checks": checks,
     }

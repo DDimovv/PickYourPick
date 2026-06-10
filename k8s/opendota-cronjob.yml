@@ -1,0 +1,38 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: pickyourpick-opendota-updater
+  namespace: pickyourpick
+spec:
+  schedule: "0 3 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            app: pickyourpick-opendota-updater
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: opendota-updater
+              image: ddimovvv/pickyourpick-backend:sha-placeholder
+              imagePullPolicy: Always
+              command:
+                - "python"
+                - "run_daily_update.py"
+              envFrom:
+                - configMapRef:
+                    name: pickyourpick-config
+                - secretRef:
+                    name: pickyourpick-secrets
+              resources:
+                requests:
+                  cpu: "100m"
+                  memory: "256Mi"
+                limits:
+                  cpu: "500m"
+                  memory: "512Mi"

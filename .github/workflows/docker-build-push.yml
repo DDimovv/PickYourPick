@@ -1,0 +1,178 @@
+name: Build and Push Docker Images
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-build-push-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BACKEND_IMAGE: ddimovvv/pickyourpick-backend
+  FRONTEND_IMAGE: ddimovvv/pickyourpick-frontend
+
+jobs:
+  validate-app:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Validate backend imports and syntax
+        working-directory: ./backend
+        env:
+          PICKYOURPICK_DEBUG: "true"
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          python -m compileall app ml_pipeline import_csv_data.py run_daily_update.py seed_demo_data.py
+          python -c "from app.main import app; print(app.title)"
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Validate frontend
+        working-directory: ./frontend
+        run: |
+          npm ci
+          npm run lint
+          npm run build
+
+  validate-kubernetes:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Lint YAML files
+        run: |
+          python -m pip install --upgrade pip
+          pip install yamllint
+          yamllint -c .yamllint.yml .github/workflows k8s docker-compose.yml backend/docker-compose.yml
+
+      - name: Validate Docker Compose files
+        run: |
+          docker compose -f docker-compose.yml config --quiet
+          docker compose -f backend/docker-compose.yml config --quiet
+
+      - name: Validate Kubernetes manifests with kubeconform
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}:/workspace" \
+            -w /workspace \
+            ghcr.io/yannh/kubeconform:latest \
+            -strict \
+            -summary \
+            -ignore-missing-schemas \
+            k8s
+
+      - name: Ensure Kubernetes images are not latest
+        shell: bash
+        run: |
+          if grep -R "image: .*:latest" k8s; then
+            echo "Kubernetes manifests must use pinned image tags, not latest."
+            exit 1
+          fi
+
+  build-and-push:
+    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request'
+    needs:
+      - validate-app
+      - validate-kubernetes
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Log in to DockerHub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Create short commit SHA tag
+        id: vars
+        run: echo "IMAGE_TAG=${GITHUB_SHA::7}" >> $GITHUB_OUTPUT
+
+      - name: Build backend image
+        run: |
+          docker build \
+            -t $BACKEND_IMAGE:latest \
+            -t $BACKEND_IMAGE:${{ steps.vars.outputs.IMAGE_TAG }} \
+            ./backend
+
+      - name: Push backend image
+        run: |
+          docker push $BACKEND_IMAGE:latest
+          docker push $BACKEND_IMAGE:${{ steps.vars.outputs.IMAGE_TAG }}
+
+      - name: Build frontend image
+        run: |
+          docker build \
+            --build-arg VITE_API_BASE_URL=/api \
+            -t $FRONTEND_IMAGE:latest \
+            -t $FRONTEND_IMAGE:${{ steps.vars.outputs.IMAGE_TAG }} \
+            ./frontend
+
+      - name: Push frontend image
+        run: |
+          docker push $FRONTEND_IMAGE:latest
+          docker push $FRONTEND_IMAGE:${{ steps.vars.outputs.IMAGE_TAG }}
+
+      - name: Render SHA-pinned Kubernetes manifests
+        shell: bash
+        run: |
+          mkdir -p dist/k8s
+          cp -R k8s/. dist/k8s/
+          find dist/k8s -type f \( -name "*.yaml" -o -name "*.yml" \) -print0 \
+            | xargs -0 sed -i \
+              -e "s#ddimovvv/pickyourpick-backend:[A-Za-z0-9_.-]*#ddimovvv/pickyourpick-backend:${{ steps.vars.outputs.IMAGE_TAG }}#g" \
+              -e "s#ddimovvv/pickyourpick-frontend:[A-Za-z0-9_.-]*#ddimovvv/pickyourpick-frontend:${{ steps.vars.outputs.IMAGE_TAG }}#g" \
+              -e "s#newTag: sha-placeholder#newTag: ${{ steps.vars.outputs.IMAGE_TAG }}#g"
+
+          if grep -R "sha-placeholder\|:latest" dist/k8s; then
+            echo "Rendered Kubernetes manifests are not fully pinned."
+            exit 1
+          fi
+
+      - name: Upload SHA-pinned Kubernetes manifests
+        uses: actions/upload-artifact@v4
+        with:
+          name: pickyourpick-k8s-${{ steps.vars.outputs.IMAGE_TAG }}
+          path: dist/k8s
+
+      - name: Print pushed image tags
+        run: |
+          echo "Backend images:"
+          echo "$BACKEND_IMAGE:latest"
+          echo "$BACKEND_IMAGE:${{ steps.vars.outputs.IMAGE_TAG }}"
+          echo ""
+          echo "Frontend images:"
+          echo "$FRONTEND_IMAGE:latest"
+          echo "$FRONTEND_IMAGE:${{ steps.vars.outputs.IMAGE_TAG }}"

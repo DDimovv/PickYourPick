@@ -1,0 +1,39 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: pickyourpick-sagemaker-retrainer
+  namespace: pickyourpick
+spec:
+  schedule: "0 4 * * 0"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            app: pickyourpick-sagemaker-retrainer
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: sagemaker-retrainer
+              image: ddimovvv/pickyourpick-backend:sha-placeholder
+              imagePullPolicy: Always
+              command:
+                - "python"
+                - "-m"
+                - "ml_pipeline.run_retraining"
+              envFrom:
+                - configMapRef:
+                    name: pickyourpick-config
+                - secretRef:
+                    name: pickyourpick-secrets
+              resources:
+                requests:
+                  cpu: "100m"
+                  memory: "256Mi"
+                limits:
+                  cpu: "500m"
+                  memory: "512Mi"

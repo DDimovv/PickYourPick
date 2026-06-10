@@ -1,0 +1,44 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pickyourpick-frontend
+  namespace: pickyourpick
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pickyourpick-frontend
+  template:
+    metadata:
+      labels:
+        app: pickyourpick-frontend
+    spec:
+      containers:
+        - name: frontend
+          image: ddimovvv/pickyourpick-frontend:sha-placeholder
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 80
+          env:
+            - name: BACKEND_UPSTREAM
+              value: "http://pickyourpick-backend:8000"
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
