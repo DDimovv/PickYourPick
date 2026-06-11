@@ -5,6 +5,7 @@ namespace: pickyourpick
 resources:
   - namespace.yml
   - configmap.yml
+  - secrets.yaml
   - postgres-statefulset.yaml
   - mongo-statefulset.yaml
   - backend-deployment.yml
@@ -12,12 +13,12 @@ resources:
   - frontend-deployment.yaml
   - frontend-service.yaml
   - ingress.yaml
-  - data-import-job.yaml
+  - data-import-cronjob.yaml
   - opendota-cronjob.yml
   - sagemaker-retrain-cronjob.yml
 
 images:
   - name: ddimovvv/pickyourpick-backend
-    newTag: aaf34d9
+    newTag: sha-placeholder
   - name: ddimovvv/pickyourpick-frontend
-    newTag: aaf34d9
+    newTag: sha-placeholder

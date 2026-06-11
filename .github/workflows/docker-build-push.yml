@@ -85,6 +85,8 @@ jobs:
 
       - name: Validate Kubernetes manifests with kubeconform
         run: |
+          cp k8s/secrets.template.yaml k8s/secrets.yaml
+
           docker run --rm \
             -v "${{ github.workspace }}:/workspace" \
             -w /workspace \
@@ -153,6 +155,7 @@ jobs:
         run: |
           mkdir -p dist/k8s
           cp -R k8s/. dist/k8s/
+          cp dist/k8s/secrets.template.yaml dist/k8s/secrets.yaml
           find dist/k8s -type f \( -name "*.yaml" -o -name "*.yml" \) -print0 \
             | xargs -0 sed -i \
               -e "s#ddimovvv/pickyourpick-backend:[A-Za-z0-9_.-]*#ddimovvv/pickyourpick-backend:${{ steps.vars.outputs.IMAGE_TAG }}#g" \
