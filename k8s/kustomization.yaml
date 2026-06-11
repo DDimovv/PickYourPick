@@ -18,6 +18,6 @@ resources:
 
 images:
   - name: ddimovvv/pickyourpick-backend
-    newTag: sha-placeholder
+    newTag: aaf34d9
   - name: ddimovvv/pickyourpick-frontend
-    newTag: sha-placeholder
+    newTag: aaf34d9

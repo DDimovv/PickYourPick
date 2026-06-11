@@ -1,54 +1,58 @@
 x-backend-environment: &backend-environment
-  APP_NAME: PickYourPick API
-  APP_VERSION: 0.1.0
-  DEBUG: "true"
+  APP_NAME: "${APP_NAME}"
+  APP_VERSION: "${APP_VERSION}"
+  DEBUG: "${DEBUG}"
 
-  POSTGRES_HOST: postgres
-  POSTGRES_PORT: "5432"
-  POSTGRES_DB: pickyourpick
-  POSTGRES_USER: pickyourpick_user
-  POSTGRES_PASSWORD: pickyourpick_password
+  POSTGRES_HOST: "${POSTGRES_HOST}"
+  POSTGRES_PORT: "${POSTGRES_PORT}"
+  POSTGRES_DB: "${POSTGRES_DB}"
+  POSTGRES_USER: "${POSTGRES_USER}"
+  POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}"
 
-  MONGO_HOST: mongo
-  MONGO_PORT: "27017"
-  MONGO_DATABASE_NAME: pickyourpick
+  MONGO_HOST: "${MONGO_HOST}"
+  MONGO_PORT: "${MONGO_PORT}"
+  MONGO_DATABASE_NAME: "${MONGO_DATABASE_NAME}"
+  MONGO_USERNAME: "${MONGO_USERNAME}"
+  MONGO_PASSWORD: "${MONGO_PASSWORD}"
+  MONGO_AUTH_SOURCE: "${MONGO_AUTH_SOURCE}"
 
-  OPENDOTA_BASE_URL: https://api.opendota.com/api
-  OPENDOTA_MAX_FULL_MATCHES_PER_UPDATE: "20"
+  OPENDOTA_BASE_URL: "${OPENDOTA_BASE_URL}"
+  OPENDOTA_MAX_FULL_MATCHES_PER_UPDATE: "${OPENDOTA_MAX_FULL_MATCHES_PER_UPDATE}"
 
-  DATA_SOURCE: local
-  DATA_DIR: /data/dota
-  S3_BUCKET: sagemaker-pickyourpick-611858317917-eu-central-1
-  SAGEMAKER_BUCKET: sagemaker-pickyourpick-611858317917-eu-central-1
+  DATA_SOURCE: "${DATA_SOURCE}"
+  DATA_DIR: "${DATA_DIR}"
+  S3_BUCKET: "${S3_BUCKET}"
+  SAGEMAKER_BUCKET: "${SAGEMAKER_BUCKET}"
 
-  S3_KAGGLE_PREFIX: kaggle/dota
-  S3_DOWNLOAD_DIR: /tmp/pickyourpick-data
+  S3_KAGGLE_PREFIX: "${S3_KAGGLE_PREFIX}"
+  S3_DOWNLOAD_DIR: "${S3_DOWNLOAD_DIR}"
 
-  AWS_REGION: eu-central-1
-  AWS_DEFAULT_REGION: eu-central-1
-  AWS_PROFILE: default
+  AWS_REGION: "${AWS_REGION}"
+  AWS_DEFAULT_REGION: "${AWS_DEFAULT_REGION}"
+  AWS_PROFILE: "${AWS_PROFILE}"
 
-  SAGEMAKER_PREFIX: pickyourpick
-  HERO_ENDPOINT_NAME: pickyourpick-hero-xgboost-endpoint
-  ITEM_ENDPOINT_NAME: pickyourpick-item-xgboost-endpoint
-  ENABLE_LOCAL_RECOMMENDER_FALLBACK: "true"
+  SAGEMAKER_ROLE_ARN: "${SAGEMAKER_ROLE_ARN}"
+  SAGEMAKER_PREFIX: "${SAGEMAKER_PREFIX}"
+  HERO_ENDPOINT_NAME: "${HERO_ENDPOINT_NAME}"
+  ITEM_ENDPOINT_NAME: "${ITEM_ENDPOINT_NAME}"
+  ENABLE_LOCAL_RECOMMENDER_FALLBACK: "${ENABLE_LOCAL_RECOMMENDER_FALLBACK}"
 
 services:
   postgres:
     image: postgres:16
     container_name: pickyourpick-postgres
     environment:
-      POSTGRES_DB: pickyourpick
-      POSTGRES_USER: pickyourpick_user
-      POSTGRES_PASSWORD: pickyourpick_password
+      POSTGRES_DB: "${POSTGRES_DB}"
+      POSTGRES_USER: "${POSTGRES_USER}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}"
     ports:
-      - "5432:5432"
+      - "${POSTGRES_HOST_PORT}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     networks:
       - pickyourpick-network
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U pickyourpick_user -d pickyourpick"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -57,7 +61,7 @@ services:
     image: mongo:7
     container_name: pickyourpick-mongo
     ports:
-      - "27017:27017"
+      - "${MONGO_HOST_PORT}:27017"
     volumes:
       - mongo_data:/data/db
     networks:
@@ -80,10 +84,10 @@ services:
     environment:
       <<: *backend-environment
     ports:
-      - "8000:8000"
+      - "${BACKEND_HOST_PORT}:8000"
     volumes:
-      - ${DOTA_DATA_DIR:-./data}:/data/dota:ro
-      - C:/Users/ddimi/.aws:/root/.aws:ro
+      - ${DOTA_DATA_DIR}:/data/dota:ro
+      - ${AWS_CREDENTIALS_DIR}:/root/.aws:ro
     networks:
       - pickyourpick-network
 
@@ -91,12 +95,12 @@ services:
     build:
       context: ./frontend
       args:
-        VITE_API_BASE_URL: http://localhost:8000
+        VITE_API_BASE_URL: "${VITE_API_BASE_URL}"
     container_name: pickyourpick-frontend
     depends_on:
       - backend
     ports:
-      - "5173:80"
+      - "${FRONTEND_HOST_PORT}:80"
     networks:
       - pickyourpick-network
 
@@ -137,15 +141,15 @@ services:
       - --source
       - s3
       - --s3-bucket
-      - sagemaker-pickyourpick-611858317917-eu-central-1
+      - "${S3_BUCKET}"
       - --s3-prefix
-      - kaggle/dota
+      - "${S3_KAGGLE_PREFIX}"
     environment:
       <<: *backend-environment
       DATA_SOURCE: s3
     volumes:
-      - ${DOTA_DATA_DIR:-./data}:/data/dota:ro
-      - C:/Users/ddimi/.aws:/root/.aws:ro
+      - ${DOTA_DATA_DIR}:/data/dota:ro
+      - ${AWS_CREDENTIALS_DIR}:/root/.aws:ro
     networks:
       - pickyourpick-network
 

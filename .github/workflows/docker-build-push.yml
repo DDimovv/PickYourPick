@@ -79,6 +79,7 @@ jobs:
 
       - name: Validate Docker Compose files
         run: |
+          cp .env.example .env
           docker compose -f docker-compose.yml config --quiet
           docker compose -f backend/docker-compose.yml config --quiet
 
