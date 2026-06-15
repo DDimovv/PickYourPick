@@ -1,0 +1,45 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: pickyourpick-data-import
+  namespace: pickyourpick
+spec:
+  schedule: "0 0 1 1 *"
+  suspend: true
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 3
+      template:
+        metadata:
+          labels:
+            app: pickyourpick-data-import
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: data-import
+              image: ddimovvv/pickyourpick-backend:sha-placeholder
+              imagePullPolicy: Always
+              command:
+                - "sh"
+                - "-c"
+              args:
+                - >-
+                  python import_csv_data.py
+                  --source "${DATA_SOURCE}"
+                  --s3-bucket "${S3_BUCKET:-$SAGEMAKER_BUCKET}"
+                  --s3-prefix "${S3_KAGGLE_PREFIX}"
+              envFrom:
+                - configMapRef:
+                    name: pickyourpick-config
+                - secretRef:
+                    name: pickyourpick-secrets
+              resources:
+                requests:
+                  cpu: "100m"
+                  memory: "256Mi"
+                limits:
+                  cpu: "500m"
+                  memory: "512Mi"

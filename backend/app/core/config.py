@@ -131,5 +131,10 @@ class Settings(BaseSettings):
             f"?authSource={self.mongo_auth_source}"
         )
 
+    data_source: str = "local"
+    data_dir: str = "data"
+    s3_bucket: str = ""
+    s3_kaggle_prefix: str = ""
+    s3_download_dir: str = "/tmp/pickyourpick-data"
 
 settings = Settings()

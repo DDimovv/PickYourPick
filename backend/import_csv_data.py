@@ -13,9 +13,16 @@ from app.importers.enrich_opendota_metadata import (
     print_enrichment_stats,
 )
 from app.importers.kaggle_csv_importer import (
-    import_heroes_csv,
-    import_items_csv,
-    import_matches_csv_to_mongo,
+    KAGGLE_FILENAMES,
+    KAGGLE_HERO_NAMES_FILE,
+    KAGGLE_ITEM_IDS_FILE,
+    KAGGLE_MATCH_FILE,
+    KAGGLE_PLAYERS_FILE,
+    import_hero_names_csv,
+    import_item_ids_csv,
+    import_match_csv_to_mongo,
+    import_players_csv_to_mongo,
+    resolve_dataset_file,
 )
 
 
@@ -53,6 +60,24 @@ def main() -> None:
     create_mongo_indexes()
 
     mongo_db = get_mongo_db()
+    data_dir = resolve_data_dir(args)
+
+    if source == "demo":
+        with PostgresSessionLocal() as postgres_db:
+            heroes_count, items_count = seed_demo_metadata(postgres_db)
+
+        print("Demo metadata seed finished.")
+        print(f"Demo heroes seeded: {heroes_count}")
+        print(f"Demo items seeded: {items_count}")
+        return
+
+    if data_dir is None:
+        raise RuntimeError("Resolved data directory is missing.")
+
+    match_csv_path = resolve_dataset_file(data_dir, KAGGLE_MATCH_FILE)
+    players_csv_path = resolve_dataset_file(data_dir, KAGGLE_PLAYERS_FILE)
+    hero_names_csv_path = resolve_dataset_file(data_dir, KAGGLE_HERO_NAMES_FILE)
+    item_ids_csv_path = resolve_dataset_file(data_dir, KAGGLE_ITEM_IDS_FILE)
 
     heroes_csv_path = resolve_csv_path(
         data_dir=args.data_dir,
@@ -74,7 +99,7 @@ def main() -> None:
     item_cost_enrichment_stats: ItemCostEnrichmentStats | None = None
 
     with PostgresSessionLocal() as postgres_db:
-        heroes_count = import_heroes_csv(
+        hero_stats = import_hero_names_csv(
             postgres_db=postgres_db,
             csv_path=str(heroes_csv_path),
         )

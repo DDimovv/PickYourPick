@@ -6,12 +6,16 @@ import type { ItemRecommendationRequest } from "../types/recommendationTypes";
 interface ItemRecommendationFormProps {
   onSubmit: (requestBody: ItemRecommendationRequest) => void;
   loading: boolean;
+  heroOptions: string[];
+  itemOptions: string[];
 }
 
 
 function ItemRecommendationForm({
   onSubmit,
   loading,
+  heroOptions,
+  itemOptions,
 }: ItemRecommendationFormProps) {
   const [hero, setHero] = useState<string>("");
   const [currentItems, setCurrentItems] = useState<string>("");
@@ -50,6 +54,7 @@ function ItemRecommendationForm({
           type="text"
           value={hero}
           onChange={(event) => setHero(event.target.value)}
+          list="item-form-hero-options"
           placeholder="Sniper"
         />
       </label>
@@ -60,6 +65,7 @@ function ItemRecommendationForm({
           type="text"
           value={currentItems}
           onChange={(event) => setCurrentItems(event.target.value)}
+          list="item-options"
           placeholder="Power Treads, Dragon Lance"
         />
       </label>
@@ -92,9 +98,22 @@ function ItemRecommendationForm({
           type="text"
           value={enemyHeroes}
           onChange={(event) => setEnemyHeroes(event.target.value)}
+          list="item-form-hero-options"
           placeholder="Phantom Assassin, Storm Spirit"
         />
       </label>
+
+      <datalist id="item-form-hero-options">
+        {heroOptions.map((heroName) => (
+          <option key={heroName} value={heroName} />
+        ))}
+      </datalist>
+
+      <datalist id="item-options">
+        {itemOptions.map((itemName) => (
+          <option key={itemName} value={itemName} />
+        ))}
+      </datalist>
 
       <button type="submit" disabled={loading}>
         {loading ? "Loading..." : "Recommend item"}

@@ -268,7 +268,7 @@ class RecommendationService:
 
     def _normalize_names(self, names: list[str]) -> list[str]:
         return [
-            name.strip().lower()
+            name.strip().lower().replace("_", " ")
             for name in names
             if name.strip()
         ]

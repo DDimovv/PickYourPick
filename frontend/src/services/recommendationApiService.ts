@@ -5,7 +5,8 @@ import type {
     HeroRecommendationRequest,
     HeroRecommendationResponse,
     ItemRecommendationRequest,
-    ItemRecommendationResponse
+    ItemRecommendationResponse,
+    MetadataListResponse
 } from "../types/recommendationTypes";
 
 async function handleApiResponse<TResponse>(response: Response): Promise<TResponse>{
@@ -46,4 +47,16 @@ export async function getItemRecommendation(
   });
 
   return handleApiResponse<ItemRecommendationResponse>(response);
+}
+
+export async function getHeroes(): Promise<MetadataListResponse> {
+  const response = await fetch(`${API_BASE_URL}/metadata/heroes`);
+
+  return handleApiResponse<MetadataListResponse>(response);
+}
+
+export async function getItems(): Promise<MetadataListResponse> {
+  const response = await fetch(`${API_BASE_URL}/metadata/items`);
+
+  return handleApiResponse<MetadataListResponse>(response);
 }

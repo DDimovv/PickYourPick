@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import HeroRecommendationForm from "../components/HeroRecommendationForm";
 import ItemRecommendationForm from "../components/ItemRecommendationForm";
@@ -6,7 +6,9 @@ import RecommendationResult from "../components/RecommendationResult";
 import ErrorMessage from "../components/ErrorMessage";
 
 import {
+  getHeroes,
   getHeroRecommendations,
+  getItems,
   getItemRecommendation,
 } from "../services/recommendationApiService";
 
@@ -30,6 +32,25 @@ function RecommendationPage() {
 
   const [heroLoading, setHeroLoading] = useState<boolean>(false);
   const [itemLoading, setItemLoading] = useState<boolean>(false);
+  const [heroOptions, setHeroOptions] = useState<string[]>([]);
+  const [itemOptions, setItemOptions] = useState<string[]>([]);
+
+  useEffect(() => {
+    async function loadMetadata() {
+      const [heroesResponse, itemsResponse] = await Promise.all([
+        getHeroes(),
+        getItems(),
+      ]);
+
+      setHeroOptions(heroesResponse.items);
+      setItemOptions(itemsResponse.items);
+    }
+
+    loadMetadata().catch(() => {
+      setHeroOptions([]);
+      setItemOptions([]);
+    });
+  }, []);
 
   async function handleHeroRecommendation(
     requestBody: HeroRecommendationRequest,
@@ -87,6 +108,7 @@ function RecommendationPage() {
           <HeroRecommendationForm
             onSubmit={handleHeroRecommendation}
             loading={heroLoading}
+            heroOptions={heroOptions}
           />
 
           <ErrorMessage message={heroError} />
@@ -102,6 +124,8 @@ function RecommendationPage() {
           <ItemRecommendationForm
             onSubmit={handleItemRecommendation}
             loading={itemLoading}
+            heroOptions={heroOptions}
+            itemOptions={itemOptions}
           />
 
           <ErrorMessage message={itemError} />

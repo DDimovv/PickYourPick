@@ -1,0 +1,28 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: pickyourpick-backend-alerts
+  namespace: pickyourpick
+  labels:
+    release: prometheus
+spec:
+  groups:
+    - name: pickyourpick-backend.rules
+      rules:
+        - alert: PickYourPickBackendDown
+          expr: up{job=~".*pickyourpick-backend.*"} == 0
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "PickYourPick backend is down"
+            description: "Prometheus cannot scrape the PickYourPick backend."
+
+        - alert: PickYourPickHighErrorRate
+          expr: rate(http_requests_total{status=~"5.."}[5m]) > 0.05
+          for: 2m
+          labels:
+            severity: warning
+          annotations:
+            summary: "High backend 5xx error rate"
+            description: "The backend is returning too many 5xx responses."

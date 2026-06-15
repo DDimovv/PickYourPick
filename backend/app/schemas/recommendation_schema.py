@@ -22,6 +22,7 @@ class HeroRecommendationResponse(BaseModel):
     source: str = "sagemaker"
 
 
+
 class ItemRecommendationRequest(BaseModel):
     hero: str = Field(..., description="Current hero")
     current_items: List[str] = Field(..., description="Current items")
