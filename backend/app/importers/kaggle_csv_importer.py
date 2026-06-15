@@ -21,7 +21,7 @@ def normalize_string(value: Any) -> str | None:
     if pd.isna(value):
         return None
 
-    text = str(value).strip()
+    text = str(value).strip().replace("_", " ")
 
     if not text:
         return None
@@ -138,44 +138,75 @@ def import_items_csv(
 
     df = pd.read_csv(path)
 
-    existing_names = set(
-        postgres_db.scalars(select(Item.name)).all()
-    )
+    existing_items = postgres_db.scalars(select(Item)).all()
+    existing_items_by_name = {
+        item.name: item
+        for item in existing_items
+    }
+    existing_items_by_opendota_id = {
+        item.opendota_item_id: item
+        for item in existing_items
+        if item.opendota_item_id is not None
+    }
 
     imported_count = 0
 
     for _, row in df.iterrows():
         raw_name = get_first_existing_column(
             row,
-            ["localized_name", "name", "item_name"],
+            ["localized_name", "item_name", "itemName", "name"],
         )
 
         name = normalize_string(raw_name)
 
-        if not name or name in existing_names:
+        if not name:
             continue
 
         opendota_item_id = normalize_optional_int(
-            get_first_existing_column(row, ["id", "item_id"])
+            get_first_existing_column(row, ["item_id", "itemId", "id"])
         )
 
-        category = normalize_string(
-            get_first_existing_column(row, ["category", "qual", "type"])
-        )
+        existing_item = existing_items_by_name.get(name)
 
-        cost = normalize_optional_int(
-            get_first_existing_column(row, ["cost", "price"])
-        )
+        if existing_item is None and opendota_item_id is not None:
+            existing_item = existing_items_by_opendota_id.get(opendota_item_id)
+
+        if existing_item is not None:
+            changed = False
+
+            if (
+                opendota_item_id is not None
+                and existing_item.opendota_item_id != opendota_item_id
+                and opendota_item_id not in existing_items_by_opendota_id
+            ):
+                existing_item.opendota_item_id = opendota_item_id
+                existing_items_by_opendota_id[opendota_item_id] = existing_item
+                changed = True
+
+            if existing_item.name != name and name not in existing_items_by_name:
+                existing_items_by_name.pop(existing_item.name, None)
+                existing_item.name = name
+                existing_items_by_name[name] = existing_item
+                changed = True
+
+            if changed:
+                imported_count += 1
+
+            continue
 
         item = Item(
             name=name,
             opendota_item_id=opendota_item_id,
-            category=category,
-            cost=cost,
+            category=None,
+            cost=None,
         )
 
         postgres_db.add(item)
-        existing_names.add(name)
+        existing_items_by_name[name] = item
+
+        if opendota_item_id is not None:
+            existing_items_by_opendota_id[opendota_item_id] = item
+
         imported_count += 1
 
     postgres_db.commit()

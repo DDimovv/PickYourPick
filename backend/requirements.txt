@@ -7,4 +7,8 @@ psycopg2-binary
 pymongo
 pandas
 requests
+boto3
+prometheus-fastapi-instrumentator
+python-json-logger
 apscheduler
+python-dotenv

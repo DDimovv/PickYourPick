@@ -1,0 +1,28 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: pickyourpick-postgres
+  namespace: pickyourpick
+spec:
+  imageName: ghcr.io/cloudnative-pg/postgresql:16
+
+  bootstrap:
+    initdb:
+      database: pickyourpick
+      owner: pickyourpick_user
+      secret:
+        name: pickyourpick-postgres-app-user
+
+  storage:
+    size: 2Gi
+
+  resources:
+    requests:
+      cpu: "200m"
+      memory: "512Mi"
+    limits:
+      cpu: "1000m"
+      memory: "1Gi"
+
+  monitoring:
+    enablePodMonitor: false

@@ -2,21 +2,22 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.postgres_database import Base
 
+
 class Item(Base):
     __tablename__ = "items"
 
-    id: Mappped[int] = mapped_column(
+    id: Mapped[int] = mapped_column(
         primary_key=True,
         index=True,
     )
 
-    name: Mappped[str] = mappped_column(
+    name: Mapped[str] = mapped_column(
         unique=True,
         index=True,
         nullable=False,
     )
 
-    opendota_item_id: Mapped[int | None] = mappped_column(
+    opendota_item_id: Mapped[int | None] = mapped_column(
         unique=True,
         index=True,
         nullable=True,

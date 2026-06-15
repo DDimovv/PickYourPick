@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: pickyourpick-frontend
+  namespace: pickyourpick
+  labels:
+    app: pickyourpick-frontend
+spec:
+  type: ClusterIP
+  selector:
+    app: pickyourpick-frontend
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80

@@ -1,0 +1,6 @@
+-r requirements.txt
+sagemaker>=2.0
+xgboost
+scikit-learn
+joblib
+numpy
