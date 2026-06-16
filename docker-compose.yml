@@ -1,81 +1,59 @@
-<<<<<<< HEAD
+x-backend-environment: &backend-environment
+  APP_NAME: "PickYourPick API"
+  APP_VERSION: "0.1.0"
+  DEBUG: "true"
+
+  POSTGRES_HOST: "postgres"
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: "pickyourpick"
+  POSTGRES_USER: "pickyourpick_user"
+  POSTGRES_PASSWORD: "pickyourpick_password"
+
+  MONGO_HOST: "mongo"
+  MONGO_PORT: "27017"
+  MONGO_DATABASE_NAME: "pickyourpick"
+  MONGO_USERNAME: ""
+  MONGO_PASSWORD: ""
+  MONGO_AUTH_SOURCE: "admin"
+
+  OPENDOTA_BASE_URL: "https://api.opendota.com/api"
+  OPENDOTA_MAX_FULL_MATCHES_PER_UPDATE: "20"
+
+  DATA_SOURCE: "local"
+  DATA_DIR: "/data/dota"
+  S3_BUCKET: "sagemaker-pickyourpick-611858317917-eu-central-1"
+  SAGEMAKER_BUCKET: "sagemaker-pickyourpick-611858317917-eu-central-1"
+  S3_KAGGLE_PREFIX: "kaggle/dota"
+  S3_DOWNLOAD_DIR: "/tmp/pickyourpick-data"
+
+  AWS_REGION: "eu-central-1"
+  AWS_DEFAULT_REGION: "eu-central-1"
+  AWS_PROFILE: "default"
+
+  SAGEMAKER_ROLE_ARN: "arn:aws:iam::611858317917:role/pickyourpick-sagemaker-execution-role"
+  SAGEMAKER_PREFIX: "pickyourpick"
+  HERO_ENDPOINT_NAME: "pickyourpick-hero-xgboost-endpoint"
+  ITEM_ENDPOINT_NAME: "pickyourpick-item-xgboost-endpoint"
+  HERO_MODEL_PACKAGE_GROUP: "pickyourpick-hero-xgboost-group"
+  ITEM_MODEL_PACKAGE_GROUP: "pickyourpick-item-xgboost-group"
+  ENABLE_LOCAL_RECOMMENDER_FALLBACK: "true"
+
 services:
   postgres:
     image: postgres:16
-    platform: linux/amd64
     container_name: pickyourpick-postgres
     environment:
-      POSTGRES_DB: pickyourpick
-      POSTGRES_USER: pickyourpick_user
-      POSTGRES_PASSWORD: pickyourpick_password
+      POSTGRES_DB: "pickyourpick"
+      POSTGRES_USER: "pickyourpick_user"
+      POSTGRES_PASSWORD: "pickyourpick_password"
     ports:
       - "5432:5432"
-=======
-x-backend-environment: &backend-environment
-  APP_NAME: "${APP_NAME}"
-  APP_VERSION: "${APP_VERSION}"
-  DEBUG: "${DEBUG}"
-
-  POSTGRES_HOST: "${POSTGRES_HOST}"
-  POSTGRES_PORT: "${POSTGRES_PORT}"
-  POSTGRES_DB: "${POSTGRES_DB}"
-  POSTGRES_USER: "${POSTGRES_USER}"
-  POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}"
-
-  MONGO_HOST: "${MONGO_HOST}"
-  MONGO_PORT: "${MONGO_PORT}"
-  MONGO_DATABASE_NAME: "${MONGO_DATABASE_NAME}"
-  MONGO_USERNAME: "${MONGO_USERNAME}"
-  MONGO_PASSWORD: "${MONGO_PASSWORD}"
-  MONGO_AUTH_SOURCE: "${MONGO_AUTH_SOURCE}"
-
-  OPENDOTA_BASE_URL: "${OPENDOTA_BASE_URL}"
-  OPENDOTA_MAX_FULL_MATCHES_PER_UPDATE: "${OPENDOTA_MAX_FULL_MATCHES_PER_UPDATE}"
-
-  DATA_SOURCE: "${DATA_SOURCE}"
-  DATA_DIR: "${DATA_DIR}"
-  S3_BUCKET: "${S3_BUCKET}"
-  SAGEMAKER_BUCKET: "${SAGEMAKER_BUCKET}"
-
-  S3_KAGGLE_PREFIX: "${S3_KAGGLE_PREFIX}"
-  S3_DOWNLOAD_DIR: "${S3_DOWNLOAD_DIR}"
-
-  AWS_REGION: "${AWS_REGION}"
-  AWS_DEFAULT_REGION: "${AWS_DEFAULT_REGION}"
-  AWS_PROFILE: "${AWS_PROFILE}"
-
-  SAGEMAKER_ROLE_ARN: "${SAGEMAKER_ROLE_ARN}"
-  SAGEMAKER_PREFIX: "${SAGEMAKER_PREFIX}"
-  HERO_ENDPOINT_NAME: "${HERO_ENDPOINT_NAME}"
-  ITEM_ENDPOINT_NAME: "${ITEM_ENDPOINT_NAME}"
-  ENABLE_LOCAL_RECOMMENDER_FALLBACK: "${ENABLE_LOCAL_RECOMMENDER_FALLBACK}"
-
-services:
-  postgres:
-    image: postgres:16
-    container_name: pickyourpick-postgres
-    environment:
-      POSTGRES_DB: "${POSTGRES_DB}"
-      POSTGRES_USER: "${POSTGRES_USER}"
-      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}"
-    ports:
-      - "${POSTGRES_HOST_PORT}:5432"
->>>>>>> 52ed8a37d166cf4cd1f29b255007e8714d4b18e5
     volumes:
       - postgres_data:/var/lib/postgresql/data
     networks:
       - pickyourpick-network
-<<<<<<< HEAD
-
-  mongo:
-    image: mongo:7
-    platform: linux/amd64
-    container_name: pickyourpick-mongo
-    ports:
-      - "27017:27017"
-=======
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      test: ["CMD-SHELL", "pg_isready -U pickyourpick_user -d pickyourpick"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -84,60 +62,20 @@ services:
     image: mongo:7
     container_name: pickyourpick-mongo
     ports:
-      - "${MONGO_HOST_PORT}:27017"
->>>>>>> 52ed8a37d166cf4cd1f29b255007e8714d4b18e5
+      - "27017:27017"
     volumes:
       - mongo_data:/data/db
     networks:
       - pickyourpick-network
-<<<<<<< HEAD
-=======
     healthcheck:
       test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
       interval: 5s
       timeout: 5s
       retries: 10
->>>>>>> 52ed8a37d166cf4cd1f29b255007e8714d4b18e5
 
   backend:
     build:
       context: ./backend
-<<<<<<< HEAD
-    platform: linux/amd64
-    container_name: pickyourpick-backend
-    depends_on:
-      - postgres
-      - mongo
-    environment:
-      APP_NAME: PickYourPick API
-      APP_VERSION: 0.1.0
-      DEBUG: "true"
-
-      POSTGRES_HOST: postgres
-      POSTGRES_PORT: 5432
-      POSTGRES_DB: pickyourpick
-      POSTGRES_USER: pickyourpick_user
-      POSTGRES_PASSWORD: pickyourpick_password
-
-      MONGO_HOST: mongo
-      MONGO_PORT: 27017
-      MONGO_DATABASE_NAME: pickyourpick
-
-      OPENDOTA_BASE_URL: https://api.opendota.com/api
-      OPENDOTA_MAX_FULL_MATCHES_PER_UPDATE: 20
-
-      AWS_REGION: eu-central-1
-      AWS_DEFAULT_REGION: eu-central-1
-      SAGEMAKER_BUCKET: sagemaker-pickyourpick-611858317917-eu-central-1
-      SAGEMAKER_PREFIX: pickyourpick
-      HERO_ENDPOINT_NAME: pickyourpick-hero-xgboost-endpoint
-      ITEM_ENDPOINT_NAME: pickyourpick-item-xgboost-endpoint
-      ENABLE_LOCAL_RECOMMENDER_FALLBACK: "true"
-    ports:
-      - "8000:8000"
-    volumes:
-      - C:/Users/ddimi/.aws:/root/.aws:ro
-=======
     container_name: pickyourpick-backend
     depends_on:
       postgres:
@@ -147,11 +85,10 @@ services:
     environment:
       <<: *backend-environment
     ports:
-      - "${BACKEND_HOST_PORT}:8000"
+      - "8000:8000"
     volumes:
-      - ${DOTA_DATA_DIR}:/data/dota:ro
-      - ${AWS_CREDENTIALS_DIR}:/root/.aws:ro
->>>>>>> 52ed8a37d166cf4cd1f29b255007e8714d4b18e5
+      - "./data:/data/dota:ro"
+      - "C:/Users/ddimi/.aws:/root/.aws:ro"
     networks:
       - pickyourpick-network
 
@@ -159,20 +96,12 @@ services:
     build:
       context: ./frontend
       args:
-<<<<<<< HEAD
-        VITE_API_BASE_URL: http://localhost:8000
-    platform: linux/amd64
-=======
-        VITE_API_BASE_URL: "${VITE_API_BASE_URL}"
->>>>>>> 52ed8a37d166cf4cd1f29b255007e8714d4b18e5
+        VITE_API_BASE_URL: "/api"
     container_name: pickyourpick-frontend
     depends_on:
       - backend
     ports:
-<<<<<<< HEAD
       - "5173:80"
-=======
-      - "${FRONTEND_HOST_PORT}:80"
     networks:
       - pickyourpick-network
 
@@ -192,7 +121,7 @@ services:
       - seed_demo_data.py
     environment:
       <<: *backend-environment
-      DATA_SOURCE: demo
+      DATA_SOURCE: "demo"
     networks:
       - pickyourpick-network
 
@@ -213,16 +142,17 @@ services:
       - --source
       - s3
       - --s3-bucket
-      - "${S3_BUCKET}"
+      - sagemaker-pickyourpick-611858317917-eu-central-1
       - --s3-prefix
-      - "${S3_KAGGLE_PREFIX}"
+      - kaggle/dota
+      - --limit
+      - "1000"
     environment:
       <<: *backend-environment
-      DATA_SOURCE: s3
+      DATA_SOURCE: "s3"
     volumes:
-      - ${DOTA_DATA_DIR}:/data/dota:ro
-      - ${AWS_CREDENTIALS_DIR}:/root/.aws:ro
->>>>>>> 52ed8a37d166cf4cd1f29b255007e8714d4b18e5
+      - "./data:/data/dota:ro"
+      - "C:/Users/ddimi/.aws:/root/.aws:ro"
     networks:
       - pickyourpick-network
 

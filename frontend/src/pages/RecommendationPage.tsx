@@ -19,7 +19,6 @@ import type {
   ItemRecommendationResponse,
 } from "../types/recommendationTypes";
 
-
 function RecommendationPage() {
   const [heroResult, setHeroResult] =
     useState<HeroRecommendationResponse | null>(null);
@@ -32,6 +31,7 @@ function RecommendationPage() {
 
   const [heroLoading, setHeroLoading] = useState<boolean>(false);
   const [itemLoading, setItemLoading] = useState<boolean>(false);
+
   const [heroOptions, setHeroOptions] = useState<string[]>([]);
   const [itemOptions, setItemOptions] = useState<string[]>([]);
 
@@ -42,8 +42,8 @@ function RecommendationPage() {
         getItems(),
       ]);
 
-      setHeroOptions(heroesResponse.items);
-      setItemOptions(itemsResponse.items);
+      setHeroOptions(heroesResponse.heroes.map((hero) => hero.name));
+      setItemOptions(itemsResponse.items.map((item) => item.name));
     }
 
     loadMetadata().catch(() => {
@@ -144,6 +144,5 @@ function RecommendationPage() {
     </main>
   );
 }
-
 
 export default RecommendationPage;
