@@ -1,6 +1,8 @@
 # PickYourPick
 
 PickYourPick is a Dota 2 recommendation system with a React TypeScript frontend, a FastAPI backend, PostgreSQL metadata storage, MongoDB raw/update/log storage, and SageMaker/XGBoost MLOps scripts.
+The current WIP version is available at 
+http://k8s-pickyour-pickyour-50ac5ab20c-1739502478.eu-central-1.elb.amazonaws.com/
 
 ## Repository Layout
 
