@@ -1,47 +1,171 @@
 # Python
 __pycache__/
 **/__pycache__/
-*.pyc
-*.pyo
-*.pyd
+*.py[cod]
+*$py.class
+.python-version
 .venv/
 venv/
 env/
+ENV/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+*.egg-info/
 
-# Node
+# Node / frontend
 node_modules/
 dist/
+dist-ssr/
 build/
+coverage/
+.vite/
+.parcel-cache/
+.npm/
+.pnpm-store/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+pnpm-debug.log*
 
 # Environment / secrets
 .env
-.env.local
+.env.*
+!.env.example
+!.env.*.example
+!.env.sample
+!.env.*.sample
+.envrc
+.direnv/
+*.local
 *.pem
-k8s/secrets.yaml
+*.key
+*.key.*
+*.p8
+*.p12
+*.pfx
+*.ppk
+*.jks
+*.keystore
+*.crt
+*.cer
+id_rsa
+id_dsa
+id_ecdsa
+id_ed25519
 
-# Data
+# Cloud and cluster local config
+.aws/
+.azure/
+.gcloud/
+.kube/
+kubeconfig
+kubeconfig.*
+*.kubeconfig
+*-credentials.json
+*credentials*.csv
+service-account*.json
+*service-account*.json
+client_secret*.json
+iam_policy.json
+
+# Private deployment notes
+docs/aws-deployment-plan.md
+
+# Kubernetes real secrets; keep templates in the public repo.
+k8s/*secret*.yaml
+k8s/*secret*.yml
+k8s/**/*secret*.yaml
+k8s/**/*secret*.yml
+!k8s/*secret*.template.yaml
+!k8s/*secret*.template.yml
+!k8s/**/*secret*.template.yaml
+!k8s/**/*secret*.template.yml
+
+# Local overrides
+docker-compose.override.yml
+docker-compose.*.override.yml
+*.local.yml
+*.local.yaml
+
+# Data, dumps, and generated ML artifacts
 backend/data/
 backend/ml_exports/
 backend/ml_outputs/
 backend/ml_training_data/
 backend/app/ml/local_artifacts/
-
 *.csv
 *.jsonl
+*.parquet
+*.feather
+*.db
+*.sqlite
+*.sqlite3
+*.dump
+*.bak
+*.pkl
+*.pickle
+*.joblib
+*.onnx
+*.pt
+*.pth
+*.ckpt
+*.h5
+*.keras
+*.xgb
+*.model
+mlruns/
+wandb/
+
+# Archives and generated documents
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.7z
+*.rar
+
+# Terraform / infrastructure state
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+crash.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Notebooks
+.ipynb_checkpoints/
 
 # IDE
 .vscode/
 .idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
 
 # OS
 .DS_Store
 Thumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.Spotlight-V100/
+.Trashes/
 
-# Logs
+# Logs and local process output
+logs/
 *.log
-
-# postgres secrets
-k8s/postgres-secret.yaml
+*.out
+*.err
+*.pid

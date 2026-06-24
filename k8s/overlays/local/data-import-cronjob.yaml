@@ -20,7 +20,7 @@ spec:
           restartPolicy: OnFailure
           containers:
             - name: data-import
-              image: ddimovvv/pickyourpick-backend:sha-placeholder
+              image: ddimovvv/pickyourpick-backend:52ed8a3
               imagePullPolicy: Always
               command:
                 - "sh"

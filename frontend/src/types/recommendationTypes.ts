@@ -27,24 +27,6 @@ export interface ApiErrorResponse {
   detail: string;
 }
 
-export interface HeroMetadata {
-  id: number;
-  name: string;
-  opendota_hero_id?: number | null;
-  primary_attribute?: string | null;
-  attack_type?: string | null;
-  roles?: string | null;
-}
-
-export interface ItemMetadata {
-  id: number;
-  name: string;
-  opendota_item_id?: number | null;
-  cost?: number | null;
-  price?: number | null;
-}
-
 export interface MetadataListResponse {
-  heroes: HeroMetadata[];
-  items: ItemMetadata[];
+  items: string[];
 }

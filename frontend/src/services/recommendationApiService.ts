@@ -9,13 +9,34 @@ import type {
     MetadataListResponse
 } from "../types/recommendationTypes";
 
-async function handleApiResponse<TResponse>(response: Response): Promise<TResponse>{
+function isApiErrorResponse(data: unknown): data is ApiErrorResponse {
+  return (
+    typeof data === "object" &&
+    data !== null &&
+    "detail" in data &&
+    typeof (data as ApiErrorResponse).detail === "string"
+  );
+}
 
-const data = await response.json();
+async function handleApiResponse<TResponse>(response: Response): Promise<TResponse> {
+  const responseText = await response.text();
+  let data: unknown = null;
+
+  if (responseText) {
+    try {
+      data = JSON.parse(responseText);
+    } catch {
+      const fallbackMessage = response.ok
+        ? "API returned an invalid JSON response."
+        : `Request failed with ${response.status} ${response.statusText}`;
+      throw new Error(fallbackMessage);
+    }
+  }
 
   if (!response.ok) {
-    const errorData = data as ApiErrorResponse;
-    const errorMessage = errorData.detail || "Something went wrong.";
+    const errorMessage = isApiErrorResponse(data)
+      ? data.detail
+      : `Request failed with ${response.status} ${response.statusText}`;
     throw new Error(errorMessage);
   }
   return data as TResponse;

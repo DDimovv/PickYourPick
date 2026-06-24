@@ -43,6 +43,7 @@ class Settings(BaseSettings):
     mongo_username: str = env_field("", "MONGO_USERNAME", "PICKYOURPICK_MONGO_USERNAME")
     mongo_password: str = env_field("", "MONGO_PASSWORD", "PICKYOURPICK_MONGO_PASSWORD")
     mongo_auth_source: str = env_field("admin", "MONGO_AUTH_SOURCE", "PICKYOURPICK_MONGO_AUTH_SOURCE")
+    mongo_uri: str = env_field("", "MONGO_URI", "PICKYOURPICK_MONGO_URI")
 
     opendota_base_url: str = env_field(
         "https://api.opendota.com/api",
@@ -118,6 +119,9 @@ class Settings(BaseSettings):
 
     @property
     def mongo_database_url(self) -> str:
+        if self.mongo_uri:
+            return self.mongo_uri
+
         if not self.mongo_username or not self.mongo_password:
             return f"mongodb://{self.mongo_host}:{self.mongo_port}"
 

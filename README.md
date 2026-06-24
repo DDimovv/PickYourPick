@@ -202,33 +202,43 @@ Open `http://localhost:8000/docs` and test recommendation endpoints. SageMaker e
 
 ## Kubernetes Demo
 
-Create a real secret from the template:
+The root `k8s` kustomization renders the local overlay. AWS-specific manifests
+live under `k8s/overlays/aws`.
+
+Create local secrets from the templates:
 
 ```powershell
 Copy-Item k8s/secrets.template.yaml k8s/secrets.yaml
 # Edit k8s/secrets.yaml and replace CHANGE_ME values.
+Copy-Item k8s/postgres-secret.template.yaml k8s/postgres-secret.yaml
+# Edit k8s/postgres-secret.yaml and replace CHANGE_ME values.
 ```
 
 For the cleanest deployment, use the SHA-pinned Kubernetes artifact from the successful GitHub Actions run. The artifact is named `pickyourpick-k8s-<short-sha>` and contains the same manifests with backend/frontend image tags replaced by the pushed short SHA tag.
 
-Apply the manifests:
+Apply the local manifests:
 
 ```powershell
-kubectl apply -f k8s/namespace.yml
 kubectl apply -f k8s/secrets.yaml
-kubectl apply -k .\pickyourpick-k8s-<short-sha>\
+kubectl apply -f k8s/postgres-secret.yaml
+kubectl apply -k k8s
 ```
 
-The checked-in `k8s/` manifests use `sha-placeholder` to prevent accidental `latest` deployments. The CI workflow renders the deployable SHA-pinned copy after the Docker images are pushed.
+AWS deployment uses ECR, RDS PostgreSQL, MongoDB in EKS, IRSA service accounts,
+and ALB ingress:
 
-The `k8s/kustomization.yaml` base excludes `secrets.template.yaml`; create and apply `k8s/secrets.yaml` first as shown above. The Prometheus `ServiceMonitor` and `PrometheusRule` manifests are optional and require Prometheus Operator CRDs:
+```powershell
+kubectl apply -k k8s/overlays/aws
+```
+
+The `k8s/kustomization.yaml` local overlay excludes secret templates; create and apply the real secret files first as shown above. The Prometheus `ServiceMonitor` and `PrometheusRule` manifests are optional and require Prometheus Operator CRDs:
 
 ```powershell
 kubectl apply -f k8s/backend-servicemonitor.yaml
 kubectl apply -f k8s/backend-alerts.yaml
 ```
 
-PostgreSQL is deployed as one writable primary plus a separate hot-standby replica StatefulSet. Do not scale `statefulset/pickyourpick-postgres` above one replica; that would create independent writable databases, not a PostgreSQL cluster. Scale `statefulset/pickyourpick-postgres-replica` for read-only capacity. For production-grade automatic failover, use a PostgreSQL operator such as CloudNativePG/Zalando or a managed database service.
+Local Kubernetes uses the CloudNativePG `Cluster` resource for PostgreSQL. AWS uses RDS instead, so the AWS overlay intentionally excludes local PostgreSQL resources.
 
 Check the namespace:
 
@@ -245,7 +255,7 @@ http://pickyourpick.local
 http://pickyourpick.local/api/health
 ```
 
-The base manifests use `latest` for a simple university demo. For reproducible deployments, patch the image tags to a short commit SHA pushed by GitHub Actions:
+For reproducible local deployments, patch image tags to a pushed short commit SHA:
 
 ```powershell
 kubectl -n pickyourpick set image deployment/pickyourpick-backend backend=ddimovvv/pickyourpick-backend:<short-sha>

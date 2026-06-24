@@ -1,29 +1,5 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-namespace: pickyourpick
 
 resources:
-  - namespace.yml
-  - serviceaccount.yaml
-  - configmap.yml
-
-  # Real secrets must be applied manually from uncommitted files before this kustomization:
-  # kubectl apply -f k8s/postgres-secret.yaml
-  # kubectl apply -f k8s/secrets.yaml
-
-  - postgres-cluster.yaml
-  - mongo-statefulset.yaml
-  - backend-deployment.yml
-  - backend-service.yaml
-  - frontend-deployment.yaml
-  - frontend-service.yaml
-  - ingress.yaml
-  - data-import-job.yaml
-  - opendota-cronjob.yml
-  - sagemaker-retrain-cronjob.yml
-
-images:
-  - name: ddimovvv/pickyourpick-backend
-    newTag: 52ed8a3
-  - name: ddimovvv/pickyourpick-frontend
-    newTag: 52ed8a3
+  - overlays/local

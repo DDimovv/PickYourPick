@@ -1,0 +1,33 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pickyourpick-config
+  namespace: pickyourpick
+data:
+  APP_NAME: "PickYourPick API"
+  APP_VERSION: "0.1.0"
+  DEBUG: "false"
+
+  POSTGRES_HOST: "pickyourpick-postgres.c34yo220y4bc.eu-central-1.rds.amazonaws.com"
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: "pickyourpick"
+
+  MONGO_HOST: "pickyourpick-mongo"
+  MONGO_PORT: "27017"
+  MONGO_DATABASE_NAME: "pickyourpick"
+  MONGO_AUTH_SOURCE: "admin"
+
+  AWS_REGION: "eu-central-1"
+  AWS_DEFAULT_REGION: "eu-central-1"
+  SAGEMAKER_BUCKET: "sagemaker-pickyourpick-611858317917-eu-central-1"
+  SAGEMAKER_PREFIX: "pickyourpick"
+  S3_BUCKET: "sagemaker-pickyourpick-611858317917-eu-central-1"
+  S3_KAGGLE_PREFIX: "kaggle/dota"
+  S3_DOWNLOAD_DIR: "/tmp/pickyourpick-data"
+  DATA_SOURCE: "s3"
+
+  HERO_ENDPOINT_NAME: "pickyourpick-hero-xgboost-endpoint"
+  ITEM_ENDPOINT_NAME: "pickyourpick-item-xgboost-endpoint"
+  HERO_MODEL_PACKAGE_GROUP: "pickyourpick-hero-xgboost-group"
+  ITEM_MODEL_PACKAGE_GROUP: "pickyourpick-item-xgboost-group"
+  ENABLE_LOCAL_RECOMMENDER_FALLBACK: "true"

@@ -1,0 +1,45 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: pickyourpick-data-import
+  namespace: pickyourpick
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app: pickyourpick-data-import
+    spec:
+      serviceAccountName: pickyourpick-data-jobs
+      restartPolicy: OnFailure
+      containers:
+        - name: data-import
+          image: 611858317917.dkr.ecr.eu-central-1.amazonaws.com/pickyourpick-backend:8556e44
+          imagePullPolicy: Always
+          command:
+            - python
+            - import_csv_data.py
+            - --source
+            - s3
+            - --s3-bucket
+            - $(SAGEMAKER_BUCKET)
+            - --s3-prefix
+            - $(S3_KAGGLE_PREFIX)
+          envFrom:
+            - configMapRef:
+                name: pickyourpick-config
+            - secretRef:
+                name: pickyourpick-secrets
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL

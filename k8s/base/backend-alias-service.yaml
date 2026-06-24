@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  namespace: pickyourpick
+  labels:
+    app: pickyourpick-backend
+spec:
+  type: ClusterIP
+  selector:
+    app: pickyourpick-backend
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000

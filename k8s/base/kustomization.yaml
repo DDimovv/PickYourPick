@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: pickyourpick
+
+resources:
+  - namespace.yml
+  - serviceaccount.yaml
+  - configmap.yml
+  - mongo-statefulset.yaml
+  - backend-deployment.yml
+  - backend-service.yaml
+  - backend-alias-service.yaml
+  - frontend-deployment.yaml
+  - frontend-service.yaml
+  - opendota-cronjob.yml
+  - sagemaker-retrain-cronjob.yml

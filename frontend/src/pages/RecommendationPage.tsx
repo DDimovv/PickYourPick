@@ -42,8 +42,8 @@ function RecommendationPage() {
         getItems(),
       ]);
 
-      setHeroOptions(heroesResponse.heroes.map((hero) => hero.name));
-      setItemOptions(itemsResponse.items.map((item) => item.name));
+      setHeroOptions(heroesResponse.items);
+      setItemOptions(itemsResponse.items);
     }
 
     loadMetadata().catch(() => {

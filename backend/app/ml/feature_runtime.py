@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -9,7 +10,13 @@ import boto3
 from app.core.config import settings
 
 
-LOCAL_METADATA_PATH = Path("app/ml/local_artifacts/feature_metadata.json")
+BUNDLED_METADATA_PATH = Path("app/ml/local_artifacts/feature_metadata.json")
+CACHED_METADATA_PATH = Path(
+    os.getenv(
+        "FEATURE_METADATA_CACHE_PATH",
+        "/tmp/pickyourpick/feature_metadata.json",
+    )
+)
 FEATURE_METADATA_S3_KEYS = [
     "processed/metadata/feature_metadata.json",
     "processed/metadata/hero_feature_metadata.json",
@@ -43,8 +50,13 @@ class FeatureRuntime:
         if self._metadata is not None:
             return self._metadata
 
-        if LOCAL_METADATA_PATH.exists():
-            with LOCAL_METADATA_PATH.open("r", encoding="utf-8") as file:
+        if BUNDLED_METADATA_PATH.exists():
+            with BUNDLED_METADATA_PATH.open("r", encoding="utf-8") as file:
+                self._metadata = json.load(file)
+                return self._metadata
+
+        if CACHED_METADATA_PATH.exists():
+            with CACHED_METADATA_PATH.open("r", encoding="utf-8") as file:
                 self._metadata = json.load(file)
                 return self._metadata
 
@@ -52,7 +64,7 @@ class FeatureRuntime:
             raise ValueError("SAGEMAKER_BUCKET is not configured for feature metadata.")
 
         s3_client = boto3.client("s3", region_name=settings.aws_region)
-        LOCAL_METADATA_PATH.parent.mkdir(parents=True, exist_ok=True)
+        CACHED_METADATA_PATH.parent.mkdir(parents=True, exist_ok=True)
 
         download_errors = []
 
@@ -63,7 +75,7 @@ class FeatureRuntime:
                 s3_client.download_file(
                     Bucket=settings.sagemaker_bucket,
                     Key=key,
-                    Filename=str(LOCAL_METADATA_PATH),
+                    Filename=str(CACHED_METADATA_PATH),
                 )
                 break
             except Exception as error:
@@ -74,7 +86,7 @@ class FeatureRuntime:
                 + "; ".join(download_errors)
             )
 
-        with LOCAL_METADATA_PATH.open("r", encoding="utf-8") as file:
+        with CACHED_METADATA_PATH.open("r", encoding="utf-8") as file:
             self._metadata = json.load(file)
 
         return self._metadata

@@ -1,0 +1,40 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+  - gp3-storageclass.yaml
+  - ingress.yaml
+
+patches:
+  - path: configmap-patch.yaml
+  - path: serviceaccount-patch.yaml
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: pickyourpick-backend
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 1
+  - target:
+      group: apps
+      version: v1
+      kind: StatefulSet
+      name: pickyourpick-mongo
+    patch: |-
+      - op: add
+        path: /spec/volumeClaimTemplates/0/spec/storageClassName
+        value: gp3
+      - op: replace
+        path: /spec/volumeClaimTemplates/0/spec/resources/requests/storage
+        value: 20Gi
+
+images:
+  - name: ddimovvv/pickyourpick-backend
+    newName: 611858317917.dkr.ecr.eu-central-1.amazonaws.com/pickyourpick-backend
+    newTag: "jsonfix-20260619-3"
+  - name: ddimovvv/pickyourpick-frontend
+    newName: 611858317917.dkr.ecr.eu-central-1.amazonaws.com/pickyourpick-frontend
+    newTag: "jsonfix-20260619-2"

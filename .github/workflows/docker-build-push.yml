@@ -154,6 +154,9 @@ jobs:
             | xargs -0 sed -i \
               -e "s#ddimovvv/pickyourpick-backend:[A-Za-z0-9_.-]*#ddimovvv/pickyourpick-backend:${{ steps.vars.outputs.IMAGE_TAG }}#g" \
               -e "s#ddimovvv/pickyourpick-frontend:[A-Za-z0-9_.-]*#ddimovvv/pickyourpick-frontend:${{ steps.vars.outputs.IMAGE_TAG }}#g" \
+              -e "s#611858317917.dkr.ecr.eu-central-1.amazonaws.com/pickyourpick-backend:[A-Za-z0-9_.-]*#611858317917.dkr.ecr.eu-central-1.amazonaws.com/pickyourpick-backend:${{ steps.vars.outputs.IMAGE_TAG }}#g" \
+              -e "s#611858317917.dkr.ecr.eu-central-1.amazonaws.com/pickyourpick-frontend:[A-Za-z0-9_.-]*#611858317917.dkr.ecr.eu-central-1.amazonaws.com/pickyourpick-frontend:${{ steps.vars.outputs.IMAGE_TAG }}#g" \
+              -e "s#newTag: \"[A-Za-z0-9_.-]*\"#newTag: \"${{ steps.vars.outputs.IMAGE_TAG }}\"#g" \
               -e "s#newTag: sha-placeholder#newTag: ${{ steps.vars.outputs.IMAGE_TAG }}#g"
 
           if grep -R "sha-placeholder\|:latest" dist/k8s; then
