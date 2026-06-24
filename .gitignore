@@ -77,6 +77,8 @@ iam_policy.json
 
 # Private deployment notes
 docs/aws-deployment-plan.md
+docs/*Elaborat*.md
+docs/*Elaborat*.pdf
 
 # Kubernetes real secrets; keep templates in the public repo.
 k8s/*secret*.yaml
