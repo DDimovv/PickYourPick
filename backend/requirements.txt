@@ -12,3 +12,4 @@ prometheus-fastapi-instrumentator
 python-json-logger
 apscheduler
 python-dotenv
+xgboost

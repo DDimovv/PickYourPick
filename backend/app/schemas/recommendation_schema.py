@@ -19,7 +19,7 @@ class HeroRecommendationRequest(BaseModel):
 class HeroRecommendationResponse(BaseModel):
     recommended_heroes: List[str]
     explanation: str
-    source: str = "sagemaker"
+    source: str = "local_recommender"
 
 
 
@@ -34,4 +34,4 @@ class ItemRecommendationRequest(BaseModel):
 class ItemRecommendationResponse(BaseModel):
     recommended_item: str
     explanation: str
-    source: str = "sagemaker"
+    source: str = "local_recommender"

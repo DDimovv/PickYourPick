@@ -1,0 +1,288 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[a4paper,margin=2cm]{geometry}
+\usepackage{fontspec}
+\usepackage{polyglossia}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{listings}
+
+\setmainlanguage{macedonian}
+\setmainfont{Times New Roman}
+\setsansfont{Arial}
+\setmonofont{Consolas}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue,
+  urlcolor=blue
+}
+
+\definecolor{codebg}{HTML}{F6F8FA}
+\definecolor{heading}{HTML}{15324B}
+
+\lstdefinestyle{reportcode}{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{codebg},
+  breaklines=true,
+  frame=single,
+  rulecolor=\color{gray!40},
+  columns=fullflexible
+}
+\lstset{style=reportcode}
+
+\setlist[itemize]{leftmargin=1.2cm,itemsep=2pt,topsep=3pt}
+\renewcommand{\arraystretch}{1.2}
+\sloppy
+
+\begin{document}
+
+\begin{titlepage}
+  \centering
+  \vspace*{2.5cm}
+  {\Large Факултет за информатички науки и компјутерско инженерство -- ФИНКИ\par}
+  \vspace{1.5cm}
+  {\large Предмет: Континуирана интеграција и испорака / КИИИ\par}
+  \vspace{1.5cm}
+  {\huge\bfseries PickYourPick\par}
+  \vspace{0.4cm}
+  {\Large Docker, CI/CD и Kubernetes deployment на Dota 2 recommendation апликација\par}
+  \vfill
+  \begin{flushleft}
+    \large
+    \textbf{Студент:} Димитар Димов, 231099\\
+    \textbf{Наставници/асистенти:} \textless внеси наставници/асистенти\textgreater\\
+    \textbf{Датум:} Јуни 2026
+  \end{flushleft}
+  \vspace*{1cm}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+\section{Опис на проектот}
+
+PickYourPick е Dota 2 recommendation апликација која му помага на корисникот да избере херои и следни предмети според моменталната состојба на мечот. Корисникот внесува allied heroes, enemy heroes, моментален херој, предмети, gold и game minute, а системот враќа препораки преку FastAPI backend. Апликацијата има React/Vite frontend, PostgreSQL за структурирани податоци, MongoDB за сурови и полу-структурирани податоци, S3 како складиште за Kaggle/OpenDota dataset-и и локални XGBoost модели за препораки.
+
+Првично беше планиран SageMaker дел за managed training и inference endpoints. Тој дел е задржан во репозиториумот како legacy/planned workflow, но не е активниот production path, бидејќи не беше добиено потребното AWS SageMaker quota limit increase за користење на соодветни ресурси. Затоа моменталната ML имплементација користи локално обучени XGBoost модели, кои се пакуваат како артефакти во backend-от и се користат директно од recommendation service-от. Ако локалниот модел не е достапен, backend-от има fallback recommender и во response враќа \texttt{source} вредност како \texttt{local\_xgboost} или \texttt{fallback}.
+
+\section{Архитектура}
+
+Системот е организиран како повеќе сервиси:
+
+\begin{itemize}
+  \item \textbf{Frontend:} React + TypeScript + Vite апликација, build-ната како static files и сервирана преку Nginx.
+  \item \textbf{Backend:} FastAPI сервис со REST endpoints за metadata, hero recommendation и item recommendation.
+  \item \textbf{PostgreSQL:} релациона база за heroes/items metadata и структурирани податоци.
+  \item \textbf{MongoDB:} document database за raw/imported match data, OpenDota updates и recommendation logs.
+  \item \textbf{S3:} складиште за raw Kaggle/OpenDota files и processed ML data.
+  \item \textbf{ML/XGBoost:} preprocessing pipeline создава \texttt{ml\_outputs}, \texttt{train\_local\_models.py} тренира hero и item XGBoost модели, а backend-от ги чита од \texttt{app/ml/local\_artifacts}.
+  \item \textbf{Docker registry:} GitHub Actions гради backend/frontend images и ги push-нува на DockerHub; AWS overlay користи ECR image names.
+  \item \textbf{Kubernetes/EKS:} manifests за Deployment, Service, Ingress, StatefulSet, Jobs/CronJobs, ConfigMaps и Secrets.
+  \item \textbf{Ingress/ALB:} јавен пристап до frontend и рутирање на \texttt{/api} кон backend.
+\end{itemize}
+
+\begin{lstlisting}
+User Browser
+  -> Frontend / Nginx
+  -> /api requests
+  -> FastAPI Backend
+  -> PostgreSQL
+  -> MongoDB
+  -> S3 data
+  -> Local XGBoost artifacts / fallback recommender
+\end{lstlisting}
+
+\section{Git репозиториум}
+
+Проектот е организиран како public Git repository и содржи source code, Dockerfiles, Docker Compose конфигурација, GitHub Actions workflow, Kubernetes manifests, configuration templates и ML pipeline scripts.
+
+\begin{itemize}
+  \item \texttt{frontend/} -- React/Vite frontend и Nginx конфигурација.
+  \item \texttt{backend/} -- FastAPI backend, database models, importers, recommendation logic и ML код.
+  \item \texttt{backend/ml\_pipeline/} -- preprocessing, local model training и legacy SageMaker helper scripts.
+  \item \texttt{k8s/} -- Kubernetes namespace, ConfigMap, Secrets templates, Deployments, Services, Ingress, StatefulSets, Jobs/CronJobs и monitoring manifests.
+  \item \texttt{.github/workflows/docker-build-push.yml} -- CI workflow за validation, build и push на Docker images.
+\end{itemize}
+
+\noindent GitHub repository: \texttt{<внеси GitHub repository link>}
+
+\section{Dockerization}
+
+Backend Dockerfile-от користи \texttt{python:3.11-slim-bookworm}, ги инсталира dependency пакетите од \texttt{requirements.txt}, го копира backend source code-от и стартува FastAPI преку Uvicorn на port \texttt{8000}. Image-от е Linux amd64, што е практично за cloud/Kubernetes deployment. Dockerfile-от не дефинира посебен non-root user, но Kubernetes Deployment-от го стартува backend container-от со \texttt{runAsNonRoot}, \texttt{runAsUser: 10001}, dropped Linux capabilities и забранет privilege escalation.
+
+Frontend Dockerfile-от е multi-stage build. Во првата фаза користи \texttt{node:20-alpine}, извршува \texttt{npm ci} и \texttt{npm run build} за Vite production build. Во втората фаза користи \texttt{nginx:1.27-alpine}, ги копира build files во \texttt{/usr/share/nginx/html} и ја додава \texttt{nginx.conf}. Nginx сервира static frontend files и proxy-ра \texttt{/api/} барања до backend сервисот.
+
+Dockerization овозможува репродуцибилни build-ови, ист runtime локално и во cloud, полесна CI/CD автоматизација и директна употреба во Kubernetes.
+
+\section{Docker Compose}
+
+\texttt{docker-compose.yml} ја оркестрира локалната full-stack околина:
+
+\begin{itemize}
+  \item \texttt{frontend} -- React build сервиран преку Nginx на \texttt{http://localhost:5173}.
+  \item \texttt{backend} -- FastAPI API на \texttt{http://localhost:8000}.
+  \item \texttt{postgres} -- PostgreSQL 16 со persistent volume \texttt{postgres\_data}.
+  \item \texttt{mongo} -- MongoDB 7 со persistent volume \texttt{mongo\_data}.
+  \item \texttt{seed-demo} -- optional profile за demo metadata.
+  \item \texttt{data-import} -- optional profile за import од S3/Kaggle data.
+\end{itemize}
+
+Backend environment вклучува PostgreSQL/MongoDB конекциски параметри, OpenDota settings, S3 bucket/prefix, AWS region, \texttt{LOCAL\_ML\_ARTIFACT\_DIR} и \texttt{ENABLE\_LOCAL\_RECOMMENDER\_FALLBACK=true}.
+
+\begin{lstlisting}[language=bash]
+docker compose up --build
+docker compose ps
+docker compose logs backend
+\end{lstlisting}
+
+Локални URL адреси:
+
+\begin{itemize}
+  \item Frontend: \texttt{http://localhost:5173}
+  \item Backend docs: \texttt{http://localhost:8000/docs}
+  \item Backend health: \texttt{http://localhost:8000/health}
+  \item Backend readiness: \texttt{http://localhost:8000/ready}
+\end{itemize}
+
+\section{CI/CD pipeline}
+
+GitHub Actions workflow-от \texttt{.github/workflows/docker-build-push.yml} се извршува на pull requests кон \texttt{main}, push кон \texttt{main} и manual dispatch. Pipeline-от има три jobs:
+
+\begin{itemize}
+  \item \texttt{validate-app}: поставува Python 3.11, инсталира backend dependencies, прави \texttt{compileall} и import check на FastAPI app; потоа поставува Node 20, извршува \texttt{npm ci}, \texttt{npm run lint} и \texttt{npm run build}.
+  \item \texttt{validate-kubernetes}: лентира YAML files со \texttt{yamllint}, валидира Docker Compose конфигурации и Kubernetes manifests со \texttt{kubeconform}, и проверува Kubernetes manifests да не користат \texttt{latest} image tags.
+  \item \texttt{build-and-push}: се извршува само за push/manual runs, се најавува на DockerHub, гради backend и frontend images, ги tag-ира со \texttt{latest} и краток Git commit SHA, ги push-нува на DockerHub и креира SHA-pinned Kubernetes artifact.
+\end{itemize}
+
+DockerHub images:
+
+\begin{itemize}
+  \item \texttt{ddimovvv/pickyourpick-backend:<short-sha>}
+  \item \texttt{ddimovvv/pickyourpick-frontend:<short-sha>}
+\end{itemize}
+
+Во AWS overlay постојат ECR image references за:
+
+\begin{itemize}
+  \item \texttt{611858317917.dkr.ecr.eu-central-1.amazonaws.com/pickyourpick-backend}
+  \item \texttt{611858317917.dkr.ecr.eu-central-1.amazonaws.com/pickyourpick-frontend}
+\end{itemize}
+
+Ова значи дека имплементацијата има CI pipeline со build/push и подготвени Kubernetes/EKS deployment manifests. CD делот е подготвен преку render-ирани manifests и AWS overlay, но автоматско apply кон кластер не е дел од тековниот GitHub Actions workflow.
+
+\section{Kubernetes manifests}
+
+Kubernetes конфигурацијата е поделена на \texttt{base}, \texttt{overlays/local} и \texttt{overlays/aws}.
+
+\begin{itemize}
+  \item \texttt{k8s/base/namespace.yml} креира namespace \texttt{pickyourpick}, со што ресурсите се изолирани од default namespace.
+  \item \texttt{k8s/base/configmap.yml} содржи non-sensitive configuration: app metadata, database host/port names, OpenDota settings, AWS region, S3 bucket, local ML artifact path и fallback flag.
+  \item \texttt{k8s/secrets.template.yaml} и \texttt{k8s/overlays/aws/secrets.template.yaml} се templates за passwords и credentials. Реални secrets не треба да се commit-нуваат.
+  \item \texttt{k8s/base/backend-deployment.yml} дефинира FastAPI backend Deployment со replicas, rolling update strategy, ConfigMap/Secret env injection, readiness/liveness probes, resource requests/limits и security context.
+  \item \texttt{k8s/base/backend-service.yaml} го изложува backend-от како ClusterIP service на port \texttt{8000}.
+  \item \texttt{k8s/base/frontend-deployment.yaml} дефинира Nginx frontend Deployment со readiness/liveness probes и resource limits.
+  \item \texttt{k8s/base/frontend-service.yaml} го изложува frontend-от на port \texttt{80}.
+  \item \texttt{k8s/overlays/local/ingress.yaml} и \texttt{k8s/overlays/aws/ingress.yaml} рутираат \texttt{/} кон frontend и \texttt{/api} кон backend. AWS Ingress користи ALB annotations и \texttt{ingressClassName: alb}.
+  \item \texttt{k8s/base/mongo-statefulset.yaml} дефинира MongoDB StatefulSet со headless service, Secret-based credentials, probes и persistent volume claim.
+  \item \texttt{k8s/overlays/local/postgres-cluster.yaml} користи CloudNativePG \texttt{Cluster} ресурс за local PostgreSQL. AWS overlay намерно не го користи овој ресурс, бидејќи за AWS deployment е предвиден RDS PostgreSQL.
+  \item \texttt{k8s/overlays/local/data-import-job.yaml} и \texttt{k8s/overlays/aws/data-import-job.yaml} се one-time jobs за import на податоци.
+  \item \texttt{k8s/base/opendota-cronjob.yml} е scheduled job за OpenDota updates.
+  \item \texttt{k8s/base/sagemaker-retrain-cronjob.yml} останува како legacy/planned retraining integration. Поради SageMaker quota limitation, активниот ML workflow е локален XGBoost training и local inference, а не managed SageMaker endpoint.
+  \item \texttt{k8s/observability/*}, \texttt{backend-servicemonitor.yaml} и \texttt{backend-alerts.yaml} се optional Prometheus resources и бараат Prometheus Operator CRDs.
+\end{itemize}
+
+\begin{lstlisting}[language=bash]
+kubectl get nodes
+kubectl get pods -n pickyourpick
+kubectl get svc -n pickyourpick
+kubectl get ingress -n pickyourpick
+kubectl logs -n pickyourpick -l app=pickyourpick-backend
+kubectl port-forward service/pickyourpick-frontend 5173:80 -n pickyourpick
+kubectl port-forward service/pickyourpick-backend 8000:8000 -n pickyourpick
+\end{lstlisting}
+
+\section{AWS deployment}
+
+AWS deployment-от е подготвен преку \texttt{k8s/overlays/aws}.
+
+\begin{itemize}
+  \item \textbf{Amazon EKS:} Kubernetes cluster каде што се deploy-нуваат frontend, backend, MongoDB StatefulSet, jobs и ingress resources во namespace \texttt{pickyourpick}.
+  \item \textbf{Amazon ECR:} AWS overlay ги заменува DockerHub image names со ECR repositories за backend и frontend.
+  \item \textbf{Amazon RDS PostgreSQL:} за AWS е предвидена managed relational база. RDS мора да биде во ист VPC како EKS или правилно поврзан преку networking, а security group треба да дозволи PostgreSQL port \texttt{5432} од EKS worker nodes.
+  \item \textbf{MongoDB:} AWS-native варијанта би била Amazon DocumentDB, но поради account/service limitations практичното решение е MongoDB StatefulSet во EKS. За демонстрација ова го исполнува барањето за database StatefulSet.
+  \item \textbf{Amazon S3:} се користи за raw Kaggle/OpenDota files и processed ML outputs.
+  \item \textbf{SageMaker:} беше планиран за managed training/inference, но е scrapped како активен дел затоа што не беше добиено соодветното SageMaker quota limit increase. Кодот во \texttt{backend/ml\_pipeline} останува како legacy helper, а моменталната апликација користи local XGBoost artifacts.
+  \item \textbf{AWS Load Balancer Controller / ALB:} AWS Ingress е internet-facing и рутира \texttt{/} кон frontend, \texttt{/api} кон backend.
+  \item \textbf{Security:} non-sensitive вредности се во ConfigMap, passwords/credentials во Secrets, а service account-от има место за IRSA/Pod Identity annotation наместо hardcoded AWS keys.
+\end{itemize}
+
+\begin{lstlisting}[language=bash]
+aws ecr describe-repositories --region eu-central-1
+aws ecr describe-images --repository-name pickyourpick-backend --region eu-central-1
+aws ecr describe-images --repository-name pickyourpick-frontend --region eu-central-1
+eksctl get cluster --region eu-central-1
+eksctl get nodegroup --cluster pickyourpick --region eu-central-1
+kubectl -n pickyourpick run pgcheck --rm -i --restart=Never --image=postgres:16 -- pg_isready -h <rds-endpoint> -p 5432 -d pickyourpick -U pickyourpick_user -t 5
+\end{lstlisting}
+
+Тековен WIP public URL од README:
+
+\begin{lstlisting}
+http://k8s-pickyour-pickyour-50ac5ab20c-1739502478.eu-central-1.elb.amazonaws.com/
+\end{lstlisting}
+
+\section{ML/XGBoost workflow}
+
+ML делот моментално се извршува локално/во backend environment, без активен SageMaker endpoint. Preprocessing script-от создава train/validation/test CSV files во \texttt{backend/ml\_outputs}, а \texttt{backend/ml\_pipeline/train\_local\_models.py} чита од \texttt{ml\_outputs}, тренира два XGBoost multiclass модели и ги запишува во \texttt{backend/app/ml/local\_artifacts}.
+
+Артефакти:
+
+\begin{itemize}
+  \item \texttt{backend/app/ml/local\_artifacts/hero\_model.xgb}
+  \item \texttt{backend/app/ml/local\_artifacts/item\_model.xgb}
+  \item \texttt{backend/app/ml/local\_artifacts/feature\_metadata.json}
+\end{itemize}
+
+\begin{lstlisting}[language=bash]
+cd backend
+pip install -r requirements-ml.txt
+python -m ml_pipeline.src.preprocess --skip-s3-upload
+python -m ml_pipeline.train_local_models
+\end{lstlisting}
+
+Hero моделот користи one-hot features за allied и enemy heroes. Item моделот користи hero, enemy heroes, current items, minute, gold, gold\_per\_min, xp\_per\_min и minute bucket features. Бидејќи Kaggle \texttt{players.csv} има финален инвентар, item моделот е practical common/core item prediction модел, а не целосен sequential next-item модел. Backend response-от јасно покажува дали резултатот е од \texttt{local\_xgboost} или \texttt{fallback}.
+
+\section{Заклучок}
+
+PickYourPick демонстрира containerization, orchestration, CI/CD, Kubernetes deployment и AWS deployment подготовка за multi-service ML-enabled web application. Проектот користи Docker, Docker Compose, GitHub Actions, Kubernetes ConfigMaps/Secrets, Services, Ingress, StatefulSet, Jobs/CronJobs, persistent volumes и cloud resources. ML делот е реализиран со локални XGBoost модели поради SageMaker quota ограничување, што е практична и транспарентна замена за првично планираниот managed SageMaker endpoint.
+
+\section{Линкови и screenshots}
+
+\begin{itemize}
+  \item GitHub repository: \texttt{<внеси repository link>}
+  \item DockerHub backend image: \texttt{ddimovvv/pickyourpick-backend}
+  \item DockerHub frontend image: \texttt{ddimovvv/pickyourpick-frontend}
+  \item ECR backend image: \texttt{611858317917.dkr.ecr.eu-central-1.amazonaws.com/pickyourpick-backend}
+  \item ECR frontend image: \texttt{611858317917.dkr.ecr.eu-central-1.amazonaws.com/pickyourpick-frontend}
+  \item Public ALB/Ingress URL: \texttt{http://k8s-pickyour-pickyour-50ac5ab20c-1739502478.eu-central-1.elb.amazonaws.com/}
+\end{itemize}
+
+\subsection*{Препорачани screenshots за строга проверка}
+
+\begin{itemize}
+  \item Public GitHub repository page.
+  \item \texttt{docker compose ps} со frontend, backend, PostgreSQL и MongoDB.
+  \item Frontend recommendation screen со добиен резултат.
+  \item Backend Swagger docs на \texttt{/docs}.
+  \item GitHub Actions successful workflow run.
+  \item DockerHub или ECR backend/frontend image repositories и tags.
+  \item \texttt{kubectl get pods,svc,ingress,pvc,jobs,cronjobs -n pickyourpick}.
+  \item Public ALB URL отворен во browser.
+  \item AWS SageMaker quota request / limitation screenshot, ако е достапен.
+\end{itemize}
+
+\end{document}

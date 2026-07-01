@@ -29,7 +29,7 @@ spec:
                 - >-
                   python import_csv_data.py
                   --source "${DATA_SOURCE}"
-                  --s3-bucket "${S3_BUCKET:-$SAGEMAKER_BUCKET}"
+                  --s3-bucket "$S3_BUCKET"
                   --s3-prefix "${S3_KAGGLE_PREFIX}"
               envFrom:
                 - configMapRef:

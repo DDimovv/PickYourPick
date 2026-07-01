@@ -12,7 +12,7 @@ env/
 
 ml_exports/
 ml_training_data/
-app/ml/local_artifacts/
+ml_outputs/
 data/
 
 *.log

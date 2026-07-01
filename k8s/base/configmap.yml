@@ -11,26 +11,28 @@ data:
   POSTGRES_HOST: "pickyourpick-postgres-rw"
   POSTGRES_PORT: "5432"
   POSTGRES_DB: "pickyourpick"
+  POSTGRES_SSLMODE: ""
 
   MONGO_HOST: "pickyourpick-mongo"
   MONGO_PORT: "27017"
   MONGO_DATABASE_NAME: "pickyourpick"
   MONGO_AUTH_SOURCE: "admin"
+  MONGO_URI: ""
 
   OPENDOTA_BASE_URL: "https://api.opendota.com/api"
   OPENDOTA_MAX_FULL_MATCHES_PER_UPDATE: "20"
 
   AWS_REGION: "eu-central-1"
   AWS_DEFAULT_REGION: "eu-central-1"
-  SAGEMAKER_BUCKET: "sagemaker-pickyourpick-611858317917-eu-central-1"
-  SAGEMAKER_PREFIX: "pickyourpick"
+  S3_BUCKET: "sagemaker-pickyourpick-611858317917-eu-central-1"
 
-  HERO_ENDPOINT_NAME: "pickyourpick-hero-xgboost-endpoint"
-  ITEM_ENDPOINT_NAME: "pickyourpick-item-xgboost-endpoint"
-  HERO_MODEL_PACKAGE_GROUP: "pickyourpick-hero-xgboost-group"
-  ITEM_MODEL_PACKAGE_GROUP: "pickyourpick-item-xgboost-group"
-
+  LOCAL_ML_ARTIFACT_DIR: "app/ml/local_artifacts"
+  FEATURE_METADATA_CACHE_PATH: "/tmp/pickyourpick/feature_metadata.json"
   ENABLE_LOCAL_RECOMMENDER_FALLBACK: "true"
+  HERO_TOP_K_THRESHOLD: "0.20"
+  ITEM_TOP_K_THRESHOLD: "0.15"
 
   DATA_SOURCE: "s3"
+  DATA_DIR: "/data/dota"
   S3_KAGGLE_PREFIX: "kaggle/dota"
+  S3_DOWNLOAD_DIR: "/tmp/pickyourpick-data"

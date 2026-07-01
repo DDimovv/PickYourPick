@@ -13,4 +13,3 @@ resources:
   - frontend-deployment.yaml
   - frontend-service.yaml
   - opendota-cronjob.yml
-  - sagemaker-retrain-cronjob.yml

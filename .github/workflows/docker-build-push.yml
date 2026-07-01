@@ -11,14 +11,19 @@ on:
 
 permissions:
   contents: read
+  id-token: write
 
 concurrency:
   group: docker-build-push-${{ github.ref }}
   cancel-in-progress: true
 
 env:
+  AWS_REGION: eu-central-1
+  ECR_REGISTRY: 611858317917.dkr.ecr.eu-central-1.amazonaws.com
   BACKEND_IMAGE: ddimovvv/pickyourpick-backend
   FRONTEND_IMAGE: ddimovvv/pickyourpick-frontend
+  ECR_BACKEND_IMAGE: 611858317917.dkr.ecr.eu-central-1.amazonaws.com/pickyourpick-backend
+  ECR_FRONTEND_IMAGE: 611858317917.dkr.ecr.eu-central-1.amazonaws.com/pickyourpick-frontend
 
 jobs:
   validate-app:
@@ -36,7 +41,35 @@ jobs:
       - name: Validate backend imports and syntax
         working-directory: ./backend
         env:
-          PICKYOURPICK_DEBUG: "true"
+          APP_NAME: PickYourPick API
+          APP_VERSION: 0.1.0
+          DEBUG: "true"
+          POSTGRES_HOST: localhost
+          POSTGRES_PORT: "5432"
+          POSTGRES_DB: pickyourpick
+          POSTGRES_USER: pickyourpick_user
+          POSTGRES_PASSWORD: ci-postgres-password
+          POSTGRES_SSLMODE: ""
+          MONGO_HOST: localhost
+          MONGO_PORT: "27017"
+          MONGO_DATABASE_NAME: pickyourpick
+          MONGO_USERNAME: ""
+          MONGO_PASSWORD: ""
+          MONGO_AUTH_SOURCE: admin
+          MONGO_URI: ""
+          OPENDOTA_BASE_URL: https://api.opendota.com/api
+          OPENDOTA_MAX_FULL_MATCHES_PER_UPDATE: "20"
+          AWS_REGION: eu-central-1
+          LOCAL_ML_ARTIFACT_DIR: app/ml/local_artifacts
+          FEATURE_METADATA_CACHE_PATH: /tmp/pickyourpick/feature_metadata.json
+          ENABLE_LOCAL_RECOMMENDER_FALLBACK: "true"
+          HERO_TOP_K_THRESHOLD: "0.20"
+          ITEM_TOP_K_THRESHOLD: "0.15"
+          DATA_SOURCE: local
+          DATA_DIR: /data/dota
+          S3_BUCKET: sagemaker-pickyourpick-611858317917-eu-central-1
+          S3_KAGGLE_PREFIX: kaggle/dota
+          S3_DOWNLOAD_DIR: /tmp/pickyourpick-data
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
@@ -77,6 +110,11 @@ jobs:
 
       - name: Validate Docker Compose files
         run: |
+          cp .env.example .env
+          {
+            echo "AWS_CREDENTIALS_DIR=./.aws-ci"
+            echo "DOTA_DATA_DIR=./data"
+          } >> .env
           docker compose -f docker-compose.yml config --quiet
           docker compose -f backend/docker-compose.yml config --quiet
 
@@ -105,6 +143,8 @@ jobs:
     needs:
       - validate-app
       - validate-kubernetes
+    env:
+      HAS_AWS_ECR_SECRETS: ${{ secrets.AWS_ACCESS_KEY_ID != '' && secrets.AWS_SECRET_ACCESS_KEY != '' }}
 
     steps:
       - name: Checkout repository
@@ -116,6 +156,18 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
+      - name: Configure AWS credentials
+        if: env.HAS_AWS_ECR_SECRETS == 'true'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Log in to Amazon ECR
+        if: env.HAS_AWS_ECR_SECRETS == 'true'
+        uses: aws-actions/amazon-ecr-login@v2
+
       - name: Create short commit SHA tag
         id: vars
         run: echo "IMAGE_TAG=${GITHUB_SHA::7}" >> $GITHUB_OUTPUT
@@ -125,12 +177,20 @@ jobs:
           docker build \
             -t $BACKEND_IMAGE:latest \
             -t $BACKEND_IMAGE:${{ steps.vars.outputs.IMAGE_TAG }} \
+            -t $ECR_BACKEND_IMAGE:latest \
+            -t $ECR_BACKEND_IMAGE:${{ steps.vars.outputs.IMAGE_TAG }} \
             ./backend
 
-      - name: Push backend image
+      - name: Push backend image to DockerHub
         run: |
           docker push $BACKEND_IMAGE:latest
           docker push $BACKEND_IMAGE:${{ steps.vars.outputs.IMAGE_TAG }}
+
+      - name: Push backend image to Amazon ECR
+        if: env.HAS_AWS_ECR_SECRETS == 'true'
+        run: |
+          docker push $ECR_BACKEND_IMAGE:latest
+          docker push $ECR_BACKEND_IMAGE:${{ steps.vars.outputs.IMAGE_TAG }}
 
       - name: Build frontend image
         run: |
@@ -138,12 +198,20 @@ jobs:
             --build-arg VITE_API_BASE_URL=/api \
             -t $FRONTEND_IMAGE:latest \
             -t $FRONTEND_IMAGE:${{ steps.vars.outputs.IMAGE_TAG }} \
+            -t $ECR_FRONTEND_IMAGE:latest \
+            -t $ECR_FRONTEND_IMAGE:${{ steps.vars.outputs.IMAGE_TAG }} \
             ./frontend
 
-      - name: Push frontend image
+      - name: Push frontend image to DockerHub
         run: |
           docker push $FRONTEND_IMAGE:latest
           docker push $FRONTEND_IMAGE:${{ steps.vars.outputs.IMAGE_TAG }}
+
+      - name: Push frontend image to Amazon ECR
+        if: env.HAS_AWS_ECR_SECRETS == 'true'
+        run: |
+          docker push $ECR_FRONTEND_IMAGE:latest
+          docker push $ECR_FRONTEND_IMAGE:${{ steps.vars.outputs.IMAGE_TAG }}
 
       - name: Render SHA-pinned Kubernetes manifests
         shell: bash
@@ -179,3 +247,11 @@ jobs:
           echo "Frontend images:"
           echo "$FRONTEND_IMAGE:latest"
           echo "$FRONTEND_IMAGE:${{ steps.vars.outputs.IMAGE_TAG }}"
+          echo ""
+          echo "ECR backend images:"
+          echo "$ECR_BACKEND_IMAGE:latest"
+          echo "$ECR_BACKEND_IMAGE:${{ steps.vars.outputs.IMAGE_TAG }}"
+          echo ""
+          echo "ECR frontend images:"
+          echo "$ECR_FRONTEND_IMAGE:latest"
+          echo "$ECR_FRONTEND_IMAGE:${{ steps.vars.outputs.IMAGE_TAG }}"

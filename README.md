@@ -1,14 +1,14 @@
 # PickYourPick
 
-PickYourPick is a Dota 2 recommendation system with a React TypeScript frontend, a FastAPI backend, PostgreSQL metadata storage, MongoDB raw/update/log storage, and SageMaker/XGBoost MLOps scripts.
+PickYourPick is a Dota 2 recommendation system with a React TypeScript frontend, a FastAPI backend, PostgreSQL metadata storage, MongoDB raw/update/log storage, and local XGBoost recommendation models.
 The current WIP version is available at 
 http://k8s-pickyour-pickyour-50ac5ab20c-1739502478.eu-central-1.elb.amazonaws.com/
 
 ## Repository Layout
 
 - `frontend/` - React + TypeScript + Vite app served by nginx in Docker.
-- `backend/` - FastAPI API, database models, importers, OpenDota updater, and SageMaker integration.
-- `backend/ml_pipeline/` - SageMaker preprocessing, evaluation, pipeline creation, approval, deployment, and retraining scripts.
+- `backend/` - FastAPI API, database models, importers, OpenDota updater, and local XGBoost inference.
+- `backend/ml_pipeline/` - preprocessing, local model training, and legacy SageMaker helper scripts.
 - `k8s/` - Kubernetes namespace, config, secrets template, deployments, services, ingress, StatefulSets, jobs, CronJobs, and monitoring manifests.
 - `.github/workflows/docker-build-push.yml` - GitHub Actions pipeline that validates, builds, tags, and pushes Docker images.
 - `docker-compose.yml` - Local full-stack orchestration.
@@ -86,7 +86,7 @@ npm run dev
 
 For local Vite development, the frontend defaults to `http://127.0.0.1:8000`. Docker and Kubernetes builds use `VITE_API_BASE_URL=/api` and route API requests through nginx or ingress.
 
-## ML/SageMaker Local Workflow
+## ML/Local XGBoost Workflow
 
 This workflow uses the existing local Docker Compose databases and the raw Kaggle files already uploaded to S3.
 
@@ -130,39 +130,35 @@ cd backend
 pip install -r requirements-ml.txt
 ```
 
-Preprocess and upload processed datasets to S3:
+Preprocess local datasets:
 
 ```powershell
-$env:AWS_REGION="eu-central-1"
-$env:SAGEMAKER_BUCKET="sagemaker-pickyourpick-611858317917-eu-central-1"
-$env:SAGEMAKER_ROLE_ARN="<role-arn>"
-$env:SAGEMAKER_PREFIX="pickyourpick"
-python -m ml_pipeline.src.preprocess
+python -m ml_pipeline.src.preprocess --skip-s3-upload
 ```
 
-Quick local smoke test without S3 upload:
+Train local XGBoost model artifacts used by the backend:
 
 ```powershell
-python -m ml_pipeline.src.preprocess --limit-matches 1000 --skip-s3-upload
+python -m ml_pipeline.train_local_models
 ```
 
-Processed S3 outputs:
+Local model artifacts:
 
-- `s3://<bucket>/processed/hero/train.csv`
-- `s3://<bucket>/processed/hero/validation.csv`
-- `s3://<bucket>/processed/hero/test.csv`
-- `s3://<bucket>/processed/item/train.csv`
-- `s3://<bucket>/processed/item/validation.csv`
-- `s3://<bucket>/processed/item/test.csv`
-- `s3://<bucket>/processed/metadata/hero_feature_metadata.json`
-- `s3://<bucket>/processed/metadata/item_feature_metadata.json`
-- `s3://<bucket>/processed/metadata/feature_metadata.json`
+- `backend/app/ml/local_artifacts/hero_model.xgb`
+- `backend/app/ml/local_artifacts/item_model.xgb`
+- `backend/app/ml/local_artifacts/feature_metadata.json`
 
-Verify processed S3 data:
+Processed local outputs:
 
-```powershell
-aws s3 ls s3://sagemaker-pickyourpick-611858317917-eu-central-1/processed/ --recursive
-```
+- `backend/ml_outputs/hero/train.csv`
+- `backend/ml_outputs/hero/validation.csv`
+- `backend/ml_outputs/hero/test.csv`
+- `backend/ml_outputs/item/train.csv`
+- `backend/ml_outputs/item/validation.csv`
+- `backend/ml_outputs/item/test.csv`
+- `backend/ml_outputs/metadata/hero_feature_metadata.json`
+- `backend/ml_outputs/metadata/item_feature_metadata.json`
+- `backend/ml_outputs/metadata/feature_metadata.json`
 
 Feature format:
 
@@ -171,28 +167,7 @@ Feature format:
 
 The Kaggle `players.csv` data contains final held item columns, not purchase order. The first item model is therefore a common/core item prediction model from final inventory and context, not a true sequential next-item model.
 
-Create/update and start the SageMaker Pipeline:
-
-```powershell
-python -m ml_pipeline.src.upsert_pipeline
-python -m ml_pipeline.start_pipeline
-```
-
-Approve and deploy latest registered models:
-
-```powershell
-python -m ml_pipeline.approve_models
-python -m ml_pipeline.deploy_models
-```
-
-Verify endpoints:
-
-```powershell
-aws sagemaker describe-endpoint --endpoint-name pickyourpick-hero-xgboost-endpoint --region eu-central-1
-aws sagemaker describe-endpoint --endpoint-name pickyourpick-item-xgboost-endpoint --region eu-central-1
-```
-
-The local backend uses boto3 `sagemaker-runtime:InvokeEndpoint` with feature metadata from `s3://<bucket>/processed/metadata/feature_metadata.json`. If SageMaker is unavailable and `ENABLE_LOCAL_RECOMMENDER_FALLBACK=true`, responses use PostgreSQL-backed fallback recommendations and include `source`.
+The backend loads the bundled local XGBoost artifacts from `LOCAL_ML_ARTIFACT_DIR`, which defaults to `app/ml/local_artifacts`. If a local model is unavailable and `ENABLE_LOCAL_RECOMMENDER_FALLBACK=true`, responses use PostgreSQL-backed fallback recommendations and include `source`.
 
 Local backend AWS credential check:
 
@@ -200,7 +175,7 @@ Local backend AWS credential check:
 docker compose exec backend python -c "import boto3; print(boto3.client('sts').get_caller_identity())"
 ```
 
-Open `http://localhost:8000/docs` and test recommendation endpoints. SageMaker endpoints cost money while running; delete endpoints after testing if they are no longer needed.
+Open `http://localhost:8000/docs` and test recommendation endpoints. Local model responses include `"source": "local_xgboost"`.
 
 ## Kubernetes Demo
 
@@ -285,7 +260,9 @@ Required repository secrets:
 - `DOCKERHUB_USERNAME`
 - `DOCKERHUB_TOKEN`
 
-## SageMaker Workflow
+## Legacy SageMaker Workflow
+
+The deployed application no longer needs SageMaker for recommendations. These commands are kept only for the old remote training/deployment workflow.
 
 Useful commands from `backend/`:
 

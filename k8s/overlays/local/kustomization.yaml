@@ -7,6 +7,167 @@ resources:
   # Real local secrets must be applied manually before this overlay:
   # kubectl apply -f k8s/postgres-secret.yaml
   # kubectl apply -f k8s/secrets.yaml
-  - postgres-cluster.yaml
+  - postgres-statefulset.yaml
   - ingress.yaml
-  - data-import-job.yaml
+
+patches:
+  - target:
+      version: v1
+      kind: ConfigMap
+      name: pickyourpick-config
+    patch: |-
+      - op: replace
+        path: /data/POSTGRES_HOST
+        value: pickyourpick-postgres
+      - op: replace
+        path: /data/MONGO_URI
+        value: mongodb://pickyourpick-mongo:27017/pickyourpick
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: pickyourpick-backend
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 1
+      - op: replace
+        path: /spec/strategy
+        value:
+          type: Recreate
+      - op: replace
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: IfNotPresent
+      - op: replace
+        path: /spec/template/spec/containers/0/resources
+        value:
+          requests:
+            cpu: "100m"
+            memory: "256Mi"
+          limits:
+            cpu: "750m"
+            memory: "768Mi"
+      - op: replace
+        path: /spec/template/spec/containers/0/readinessProbe/initialDelaySeconds
+        value: 90
+      - op: replace
+        path: /spec/template/spec/containers/0/readinessProbe/timeoutSeconds
+        value: 10
+      - op: replace
+        path: /spec/template/spec/containers/0/readinessProbe/failureThreshold
+        value: 12
+      - op: replace
+        path: /spec/template/spec/containers/0/livenessProbe/initialDelaySeconds
+        value: 180
+      - op: replace
+        path: /spec/template/spec/containers/0/livenessProbe/timeoutSeconds
+        value: 10
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: pickyourpick-frontend
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: IfNotPresent
+      - op: replace
+        path: /spec/strategy
+        value:
+          type: Recreate
+      - op: replace
+        path: /spec/template/spec/containers/0/resources
+        value:
+          requests:
+            cpu: "50m"
+            memory: "64Mi"
+          limits:
+            cpu: "250m"
+            memory: "128Mi"
+  - target:
+      group: apps
+      version: v1
+      kind: StatefulSet
+      name: pickyourpick-mongo
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/readinessProbe
+        value:
+          tcpSocket:
+            port: mongo
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 30
+      - op: replace
+        path: /spec/template/spec/containers/0/livenessProbe
+        value:
+          tcpSocket:
+            port: mongo
+          initialDelaySeconds: 180
+          periodSeconds: 20
+          timeoutSeconds: 5
+          failureThreshold: 6
+      - op: add
+        path: /spec/template/spec/containers/0/args
+        value:
+          - --wiredTigerCacheSizeGB
+          - "0.25"
+      - op: replace
+        path: /spec/template/spec/containers/0/env
+        value: []
+      - op: replace
+        path: /spec/template/spec/containers/0/resources
+        value:
+          requests:
+            cpu: "100m"
+            memory: "256Mi"
+          limits:
+            cpu: "750m"
+            memory: "1536Mi"
+      - op: add
+        path: /spec/volumeClaimTemplates/0/spec/storageClassName
+        value: hostpath
+  - target:
+      version: v1
+      kind: Service
+      name: pickyourpick-mongo
+    patch: |-
+      - op: add
+        path: /spec/publishNotReadyAddresses
+        value: true
+  - target:
+      group: apps
+      version: v1
+      kind: StatefulSet
+      name: pickyourpick-postgres
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/resources
+        value:
+          requests:
+            cpu: "100m"
+            memory: "256Mi"
+          limits:
+            cpu: "750m"
+            memory: "768Mi"
+      - op: add
+        path: /spec/volumeClaimTemplates/0/spec/storageClassName
+        value: hostpath
+  - target:
+      group: batch
+      version: v1
+      kind: CronJob
+      name: pickyourpick-opendota-updater
+    patch: |-
+      - op: replace
+        path: /spec/jobTemplate/spec/template/spec/containers/0/imagePullPolicy
+        value: IfNotPresent
+
+images:
+  - name: ddimovvv/pickyourpick-backend
+    newName: pickyourpick-backend
+    newTag: latest
+  - name: ddimovvv/pickyourpick-frontend
+    newName: pickyourpick-frontend
+    newTag: latest

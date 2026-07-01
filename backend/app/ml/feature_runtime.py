@@ -1,26 +1,10 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 from typing import Any
 
-import boto3
-
 from app.core.config import settings
-
-
-BUNDLED_METADATA_PATH = Path("app/ml/local_artifacts/feature_metadata.json")
-CACHED_METADATA_PATH = Path(
-    os.getenv(
-        "FEATURE_METADATA_CACHE_PATH",
-        "/tmp/pickyourpick/feature_metadata.json",
-    )
-)
-FEATURE_METADATA_S3_KEYS = [
-    "processed/metadata/feature_metadata.json",
-    "processed/metadata/hero_feature_metadata.json",
-]
 
 
 def normalize_name(value: Any) -> str:
@@ -50,46 +34,26 @@ class FeatureRuntime:
         if self._metadata is not None:
             return self._metadata
 
-        if BUNDLED_METADATA_PATH.exists():
-            with BUNDLED_METADATA_PATH.open("r", encoding="utf-8") as file:
+        bundled_metadata_path = (
+            Path(settings.local_ml_artifact_dir) / "feature_metadata.json"
+        )
+
+        if bundled_metadata_path.exists():
+            with bundled_metadata_path.open("r", encoding="utf-8") as file:
                 self._metadata = json.load(file)
                 return self._metadata
 
-        if CACHED_METADATA_PATH.exists():
-            with CACHED_METADATA_PATH.open("r", encoding="utf-8") as file:
+        cached_metadata_path = Path(settings.feature_metadata_cache_path)
+
+        if cached_metadata_path.exists():
+            with cached_metadata_path.open("r", encoding="utf-8") as file:
                 self._metadata = json.load(file)
                 return self._metadata
 
-        if not settings.sagemaker_bucket:
-            raise ValueError("SAGEMAKER_BUCKET is not configured for feature metadata.")
-
-        s3_client = boto3.client("s3", region_name=settings.aws_region)
-        CACHED_METADATA_PATH.parent.mkdir(parents=True, exist_ok=True)
-
-        download_errors = []
-
-        for key in FEATURE_METADATA_S3_KEYS + [
-            f"{settings.sagemaker_prefix}/pipeline/preprocessing/feature_metadata.json"
-        ]:
-            try:
-                s3_client.download_file(
-                    Bucket=settings.sagemaker_bucket,
-                    Key=key,
-                    Filename=str(CACHED_METADATA_PATH),
-                )
-                break
-            except Exception as error:
-                download_errors.append(f"{key}: {error}")
-        else:
-            raise ValueError(
-                "Could not download feature metadata from S3. Tried: "
-                + "; ".join(download_errors)
-            )
-
-        with CACHED_METADATA_PATH.open("r", encoding="utf-8") as file:
-            self._metadata = json.load(file)
-
-        return self._metadata
+        raise ValueError(
+            "Local feature metadata not found. Run "
+            "`python -m ml_pipeline.train_local_models` to create local artifacts."
+        )
 
     def build_hero_row(
         self,

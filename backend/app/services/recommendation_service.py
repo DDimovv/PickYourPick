@@ -55,11 +55,7 @@ class RecommendationService:
 
         response = HeroRecommendationResponse(
             recommended_heroes=recommended_heroes,
-            explanation=(
-                "Recommended by a SageMaker XGBoost model using allied and enemy hero draft features."
-                if source == "sagemaker"
-                else "Recommended by the local PostgreSQL metadata fallback."
-            ),
+            explanation="Recommended from the current draft context and available hero pool.",
             source=source,
         )
 
@@ -117,11 +113,7 @@ class RecommendationService:
 
         response = ItemRecommendationResponse(
             recommended_item=recommended_item,
-            explanation=(
-                "Recommended by a SageMaker XGBoost model using hero, enemy heroes, current items, gold, and game minute."
-                if source == "sagemaker"
-                else "Recommended by the local PostgreSQL metadata fallback."
-            ),
+            explanation="Recommended from the current hero, inventory, gold, and match timing.",
             source=source,
         )
 

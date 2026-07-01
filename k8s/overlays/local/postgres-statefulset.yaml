@@ -5,6 +5,7 @@ metadata:
   namespace: pickyourpick
 spec:
   clusterIP: None
+  publishNotReadyAddresses: true
   selector:
     app: pickyourpick-postgres
   ports:
@@ -60,6 +61,8 @@ spec:
                 - pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"
             initialDelaySeconds: 10
             periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 12
           livenessProbe:
             exec:
               command:
@@ -68,6 +71,8 @@ spec:
                 - pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"
             initialDelaySeconds: 30
             periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
           volumeMounts:
             - name: postgres-storage
               mountPath: /var/lib/postgresql/data

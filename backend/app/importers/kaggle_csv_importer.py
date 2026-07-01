@@ -72,15 +72,38 @@ def clean_value(value: Any) -> Any:
     return text.lower()
 
 
+def normalize_name(value: Any) -> str | None:
+    return clean_value(value)
+
+
+def get_first_existing_column(row: pd.Series, column_names: list[str]) -> Any:
+    for column_name in column_names:
+        if column_name in row:
+            return row[column_name]
+
+    return None
+
+
 def normalize_optional_int(value: Any) -> int | None:
     value = clean_value(value)
 
     if value is None:
         return None
 
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+
     try:
         return int(value)
     except (TypeError, ValueError):
+        try:
+            numeric_value = float(value)
+        except (TypeError, ValueError):
+            return None
+
+        if numeric_value.is_integer():
+            return int(numeric_value)
+
         return None
 
 
@@ -277,9 +300,10 @@ def import_item_ids_csv(
             ["localized_name", "item_name", "itemName", "name"],
         )
 
-        name = normalize_string(raw_name)
+        name = normalize_name(raw_name)
 
         if not name:
+            skipped += 1
             continue
 
         opendota_item_id = normalize_optional_int(
@@ -310,7 +334,9 @@ def import_item_ids_csv(
                 changed = True
 
             if changed:
-                imported_count += 1
+                updated += 1
+            else:
+                skipped += 1
 
             continue
 
@@ -327,7 +353,7 @@ def import_item_ids_csv(
         if opendota_item_id is not None:
             existing_items_by_opendota_id[opendota_item_id] = item
 
-        imported_count += 1
+        inserted += 1
 
     postgres_db.commit()
 
@@ -338,4 +364,113 @@ def import_item_ids_csv(
         total=count_table_rows(postgres_db, Item),
     )
 
-    return result.upserted_count
+def import_match_csv_to_mongo(
+    mongo_db: Database,
+    csv_path: str | Path,
+    limit: int | None = None,
+) -> RawImportStats:
+    path = Path(csv_path)
+    validate_columns(
+        csv_path=path,
+        required_columns=MATCH_REQUIRED_COLUMNS,
+        description="match CSV",
+    )
+
+    collection = mongo_db["kaggle_matches_raw"]
+    upserted = 0
+    updated = 0
+    skipped = 0
+
+    for chunk in iter_csv_chunks(path, limit):
+        operations = []
+
+        for _, row in chunk.iterrows():
+            record = row.where(pd.notna(row), None).to_dict()
+            match_id = normalize_optional_int(record.get("match_id"))
+
+            if match_id is None:
+                skipped += 1
+                continue
+
+            record["match_id"] = match_id
+            record["_row_hash"] = create_stable_row_hash(record)
+            operations.append(
+                UpdateOne(
+                    {"match_id": match_id},
+                    {"$set": record},
+                    upsert=True,
+                )
+            )
+
+        if not operations:
+            continue
+
+        result = collection.bulk_write(operations, ordered=False)
+        upserted += result.upserted_count
+        updated += result.modified_count
+
+    return RawImportStats(
+        upserted=upserted,
+        updated=updated,
+        skipped=skipped,
+        total=collection.count_documents({}),
+    )
+
+
+def import_players_csv_to_mongo(
+    mongo_db: Database,
+    csv_path: str | Path,
+    limit: int | None = None,
+) -> RawImportStats:
+    path = Path(csv_path)
+    validate_columns(
+        csv_path=path,
+        required_columns=PLAYERS_REQUIRED_COLUMNS,
+        description="players CSV",
+    )
+
+    collection = mongo_db["kaggle_players_raw"]
+    upserted = 0
+    updated = 0
+    skipped = 0
+
+    for chunk in iter_csv_chunks(path, limit):
+        operations = []
+
+        for row_index, row in chunk.iterrows():
+            record = row.where(pd.notna(row), None).to_dict()
+            match_id = normalize_optional_int(record.get("match_id"))
+            player_slot = normalize_optional_int(record.get("player_slot"))
+
+            if match_id is None or player_slot is None:
+                skipped += 1
+                continue
+
+            record["match_id"] = match_id
+            record["player_slot"] = player_slot
+            record["_row_hash"] = create_stable_row_hash(record)
+            record["_source_row_index"] = int(row_index)
+            operations.append(
+                UpdateOne(
+                    {
+                        "match_id": match_id,
+                        "player_slot": player_slot,
+                    },
+                    {"$set": record},
+                    upsert=True,
+                )
+            )
+
+        if not operations:
+            continue
+
+        result = collection.bulk_write(operations, ordered=False)
+        upserted += result.upserted_count
+        updated += result.modified_count
+
+    return RawImportStats(
+        upserted=upserted,
+        updated=updated,
+        skipped=skipped,
+        total=collection.count_documents({}),
+    )

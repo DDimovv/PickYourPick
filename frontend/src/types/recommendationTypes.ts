@@ -6,7 +6,7 @@ export interface HeroRecommendationRequest {
 export interface HeroRecommendationResponse {
   recommended_heroes: string[];
   explanation: string;
-  source?: "sagemaker" | "fallback";
+  source?: "local_recommender";
 }
 
 export interface ItemRecommendationRequest {
@@ -20,7 +20,7 @@ export interface ItemRecommendationRequest {
 export interface ItemRecommendationResponse {
     recommended_item: string;
     explanation: string;
-    source?: "sagemaker" | "fallback";
+    source?: "local_recommender";
 }
 
 export interface ApiErrorResponse {

@@ -11,5 +11,5 @@ npm run dev
 
 The API base URL is controlled by `VITE_API_BASE_URL`.
 
-- Local Vite default: `http://127.0.0.1:8000`
+- Local Vite uses `VITE_API_BASE_URL` from the active env file.
 - Docker/Kubernetes build: `/api`

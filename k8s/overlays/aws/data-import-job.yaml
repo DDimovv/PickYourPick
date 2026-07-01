@@ -23,7 +23,7 @@ spec:
             - --source
             - s3
             - --s3-bucket
-            - $(SAGEMAKER_BUCKET)
+            - $(S3_BUCKET)
             - --s3-prefix
             - $(S3_KAGGLE_PREFIX)
           envFrom:
